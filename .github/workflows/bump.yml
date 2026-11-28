@@ -1,0 +1,56 @@
+name: Bump
+
+on:
+  schedule:
+    # Every day at 10:15 UTC.
+    - cron: "15 10 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bump
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
+jobs:
+  bump:
+    runs-on: macos-26
+    permissions:
+      actions: write # start the tests workflow on each new bump pull request
+      contents: write # push the bump branch, never main
+      pull-requests: write # open the bump pull request
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
+
+      - name: Set up git
+        id: git_setup
+        uses: Homebrew/actions/git-user-config@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
+        with:
+          username: github-actions[bot]
+
+      # `brew bump` reads each cask's livecheck block, which follows the app's
+      # appcast, and for each cask that is behind runs `brew bump-cask-pr`. That
+      # downloads the new disk image, writes the version and checksum, runs
+      # `brew audit` and `brew style`, pushes a `bump-<cask>-<version>` branch
+      # and opens a pull request. It opens nothing when every cask is current
+      # or when a bump pull request for that cask is already open.
+      - name: Open a pull request for each cask that is behind its appcast
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
+          HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew bump --casks --no-fork --open-pr --tap="$TAP_NAME"
+
+      - name: Start the tests on each new bump pull request
+        if: ${{ !cancelled() }}
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/dispatch-bump-tests.sh
