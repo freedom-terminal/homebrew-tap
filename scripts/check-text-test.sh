@@ -1,0 +1,56 @@
+#!/bin/bash
+# Tests for check-text.sh. Writes sample files from byte escapes, so this file
+# holds none of the characters the check rejects.
+#
+# Usage: scripts/check-text-test.sh
+
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")" && pwd)/check-text.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+failures=0
+
+check() {
+  local name="$1"
+  local expected_status="$2"
+  local file="$3"
+  local status=0
+  "${script}" "${file}" >"${work}/out" 2>&1 || status="$?"
+  if [[ "${status}" -eq "${expected_status}" ]]
+  then
+    echo "PASS ${name}"
+  else
+    echo "FAIL ${name}: exit ${status}, expected ${expected_status}"
+    sed 's/^/    /' "${work}/out"
+    failures=$((failures + 1))
+  fi
+}
+
+printf 'Write to support@freedom-terminal.com with any question.\n' >"${work}/clean.md"
+check "plain text with the support address passes" 0 "${work}/clean.md"
+
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/em-dash.md"
+check "an em dash fails" 1 "${work}/em-dash.md"
+
+printf 'Pages 1\xe2\x80\x932.\n' >"${work}/en-dash.md"
+check "an en dash fails" 1 "${work}/en-dash.md"
+
+printf 'Done \xf0\x9f\x8e\x89\n' >"${work}/emoji.md"
+check "an emoji fails" 1 "${work}/emoji.md"
+
+printf 'Ready \xe2\x9c\x85\n' >"${work}/symbol-emoji.md"
+check "a symbol emoji fails" 1 "${work}/symbol-emoji.md"
+
+printf 'Mail %s@%s.com instead.\n' "someone" "example" >"${work}/other-email.md"
+check "another contact address fails" 1 "${work}/other-email.md"
+
+printf 'Use a-b and 1-2 with plain hyphens.\n' >"${work}/hyphens.md"
+check "plain hyphens pass" 0 "${work}/hyphens.md"
+
+if [[ "${failures}" -gt 0 ]]
+then
+  echo "${failures} failed"
+  exit 1
+fi
+echo "all passed"
