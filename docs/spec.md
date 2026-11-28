@@ -27,8 +27,8 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 1. `Casks/gamendori.rb`: carried over from `vishutdhar/homebrew-gamendori` (version `1.7,10` there, `1.7` here under rule 1), checked against the live appcast and disk image.
 2. `Casks/koegaki.rb`: new. Source of truth is `https://koegaki.com/appcast.xml`. The cask ships the default channel version (rule 9): 1.13.11 on Nov 29, 2026, the version koegaki.com links; 1.13.12 and 1.13.13 are on the `canary` channel. The disk image lives on GitHub Releases in `vishutdhar/koegaki-releases`. Minimum macOS is 14.0.
 3. `README.md`: what the tap is, the install commands, the one-time trust step Homebrew 7 asks for, how updates work, support contact `support@freedom-terminal.com`, and "A Freedom Terminal product" with a link to https://freedom-terminal.com.
-4. `.github/workflows/tests.yml`: style and audit for all casks on every pull request and on pushes to main.
-5. `.github/workflows/bump.yml`: daily and on demand; compares each cask with its appcast; opens one pull request per cask that is behind.
+4. `.github/workflows/tests.yml`: style and audit for all casks on every pull request and on pushes to main. The audit of every cask leaves out the feed version check, which runs only for the casks a change touches, so two releases on one day cannot turn each other's bump pull request red. It also runs the text rules check, the cask rules test and the script tests.
+5. `.github/workflows/bump.yml`: daily and on demand; compares each cask with its appcast; opens one pull request per cask that is behind. A second job, with no write access to contents or pull requests, starts the tests on each new bump pull request.
 6. `tasks/lessons.md`: the per-repository lessons file.
 
 ## Rules for every cask
@@ -38,10 +38,12 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 3. `url` must be the exact URL in the appcast enclosure for that version, or a pattern that produces it.
 4. `depends_on macos:` matches the app's minimum system version.
 5. `app` names the bundle exactly as it is inside the disk image.
-6. `zap` lists only files that belong to the direct-download build of that app, found on a real install. It must never match another app, the App Store build of the same app (for Koegaki: `com.vishutdhar.koegaki.mac.appstore`), or test leftovers. No broad globs.
-7. `uninstall quit:` names the app's bundle id so an uninstall closes the app first.
-8. Koegaki: its login item and any launch agent it registers are named in `uninstall` only if they exist in the shipped build; verify, do not assume.
-9. A cask ships only the default update channel. Appcast items that carry a `sparkle:channel` (for example Koegaki's `canary`) are skipped by the cask and by the version check, so the tap never widens a staged rollout. A promotion (channel tag removed) is what opens the version pull request.
+6. `zap` lists only files that belong to the direct-download build of that app, found on a real install. It must never match another app, the App Store build of the same app (for Koegaki: `com.vishutdhar.koegaki.mac.appstore`), or test leftovers. No broad globs. Every `uninstall` and `zap` entry is an exact string: no glob character and nothing that could match a path containing `.appstore`, because the App Store build id begins with the direct build id.
+   Evidence for the folders named after the product, checked Nov 29, 2026: the App Store builds are sandboxed. `GamendoriStore.entitlements` in the Gamendori repository sets `com.apple.security.app-sandbox` with no temporary file exceptions, and the built Koegaki App Store app (`com.vishutdhar.koegaki.mac.appstore`) carries `com.apple.security.app-sandbox`. A sandboxed app's Application Support folder lies inside its container, and both containers exist on this Mac: `~/Library/Containers/com.vishutdhar.gamendori.appstore` and `~/Library/Containers/com.vishutdhar.koegaki.mac.appstore`. So `~/Library/Application Support/Gamendori` and `~/Library/Application Support/Koegaki` belong to the direct-download builds.
+7. `uninstall quit:` names the app's bundle id so an uninstall asks the app to quit first. Homebrew sends that request to any running copy with that bundle id, wherever it lives, so no test on this Mac runs an uninstall of these casks.
+8. Koegaki: its login item and any launch agent it registers are named in `uninstall` only if they exist in the shipped build; verify, do not assume. Checked in 1.13.11 (44): the app registers itself with `SMAppService.mainApp` and ships no login item helper and no launch agent. Homebrew's `login_item:` removes items by name or path through System Events and does not unregister an `SMAppService` registration, so the cask names no login item.
+9. A cask ships only the default update channel. Appcast items that carry a `sparkle:channel` (for example Koegaki's `canary`) are skipped by the cask and by the version check, so the tap never widens a staged rollout. A promotion (channel tag removed) is what opens the version pull request. Among the default items the cask takes the highest build, as Sparkle does, not the newest by date. Homebrew reads an empty `sparkle:channel` element as no channel, so such an item counts as default.
+10. An `uninstall_preflight_steps` guard stops the uninstall, with a message, when the app at the target path has an App Store receipt (`Contents/_MASReceipt`) or a bundle id other than the cask's, so Homebrew never removes a copy it did not install. Homebrew 7 deprecates the older `uninstall_preflight` block, and its style check requires the steps form.
 
 ## Rules for all text in the repository
 
@@ -64,9 +66,10 @@ The GitHub organization `freedom-terminal` does not exist yet. Creating it needs
 1. `brew style` and `brew audit --cask --strict` pass for both casks from a local tap.
 2. `brew livecheck` reports the current appcast version for both casks.
 3. The checksum in each cask equals `shasum -a 256` of the downloaded disk image.
-4. `brew fetch --cask` from the local tap downloads each disk image and checks it against the cask checksum. A read-only mount of each image shows the expected app bundle name, bundle id, version and minimum system version; unmount it after. Never install a cask on this Mac, not even into a scratch `--appdir`: a second launchable copy breaks the one-copy rule, and the owner's installed copies in `/Applications` and `~/Applications` are never touched.
+4. No install: `brew fetch --cask` from the local tap downloads each disk image and checks it against the cask checksum, a read-only mount of each image shows the expected app bundle name, bundle id, version and minimum system version (unmount it after), and `brew audit` and `brew livecheck` pass. Never install or uninstall a cask on this Mac, not even into a scratch `--appdir`. A second launchable copy breaks the one-copy rule, and an uninstall's `quit:` acts on the running app by bundle id, so it would quit the owner's copy in `/Applications` or `~/Applications`.
 5. The bump workflow, run locally against a cask with a lowered version, produces the correct version and checksum.
-6. `brew ruby tests/cask_rules_test.rb <tap>` passes: each cask's livecheck block reports the default item from an appcast fixture with a canary item above it (rule 9), and every uninstall and zap entry is an exact string with no glob character that matches no `.appstore` path (rule 6).
+6. `brew ruby -- tests/cask_rules_test.rb <tap> --online` passes. It runs each cask's livecheck block on three appcast fixtures (a canary item above a default item, only channel items, default items out of version order), checks that every uninstall and zap entry is exact and none removes a login item by name, runs the uninstall guard through Homebrew's install-steps runner against fake app folders, and checks that each cask URL equals the enclosure URL of the appcast item its livecheck selects.
+7. `scripts/check-text.sh`, `scripts/dispatch-bump-tests-test.sh`, `scripts/changed-casks-test.sh` and `scripts/check-text-test.sh` pass.
 
 ## Free-tier note
 
