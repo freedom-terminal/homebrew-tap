@@ -61,7 +61,7 @@ Email support@freedom-terminal.com.
 
 ## For maintainers
 
-- `.github/workflows/tests.yml` runs `brew style`, `brew readall` and `brew audit --cask --strict --online` on every pull request and on every push to `main`.
+- `.github/workflows/tests.yml` runs `brew style`, `brew readall` and `brew audit --cask --strict --online` on every pull request and on every push to `main`. It also runs `tests/cask_rules_test.rb`, which fails if a cask's livecheck block would pick an early-release item or if an uninstall or zap entry holds a glob character or could match an App Store build's `.appstore` path.
 - `.github/workflows/bump.yml` runs daily and on demand. It runs `brew bump`, which opens one pull request for each cask that is behind its feed, and then starts the tests workflow on each new bump pull request. It needs only the built-in `GITHUB_TOKEN`. In the repository settings, under Actions, General, Workflow permissions, turn on "Allow GitHub Actions to create and approve pull requests", or the bump workflow cannot open its pull requests.
 - Each cask's `livecheck` block skips feed items that carry a Sparkle channel, so the tap ships what a new download from the app's website gets.
 

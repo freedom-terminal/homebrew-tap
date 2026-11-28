@@ -47,5 +47,10 @@ jobs:
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
         run: brew audit --cask --strict --online --tap="$TAP_NAME"
 
+      - name: Check the livecheck channel filter and exact uninstall and zap entries
+        env:
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew ruby tests/cask_rules_test.rb "$TAP_NAME"
+
       - name: Test the bump scripts
         run: scripts/dispatch-bump-tests-test.sh
