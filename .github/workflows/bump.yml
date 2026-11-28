@@ -20,7 +20,6 @@ jobs:
   bump:
     runs-on: macos-26
     permissions:
-      actions: write # start the tests workflow on each new bump pull request
       contents: write # push the bump branch, never main
       pull-requests: write # open the bump pull request
     steps:
@@ -48,8 +47,23 @@ jobs:
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
         run: brew bump --casks --no-fork --open-pr --tap="$TAP_NAME"
 
+  # A separate job, so the script that starts the tests holds no write access
+  # to the repository contents or to pull requests.
+  start-tests:
+    needs: bump
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # list tests runs and start the tests workflow
+      contents: read # check out the script
+      pull-requests: read # list open bump pull requests
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Start the tests on each new bump pull request
-        if: ${{ !cancelled() }}
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests for dispatch-bump-tests.sh. Runs the script against the stub `gh` in
-# dispatch-bump-tests-gh-stub.sh, which returns canned pull requests and
-# workflow runs and records every dispatch.
+# dispatch-bump-tests-gh-stub.sh, which answers from STUB_* variables and
+# records every dispatch.
 #
 # Usage: scripts/dispatch-bump-tests-test.sh
 
@@ -16,69 +16,97 @@ mkdir -p "${work}/bin"
 cp "${scripts}/dispatch-bump-tests-gh-stub.sh" "${work}/bin/gh"
 chmod +x "${work}/bin/gh"
 
+repo="freedom-terminal/homebrew-tap"
 failures=0
 
-# Runs the script with the given pull requests and tested commits, then
-# compares the recorded dispatches with the expected ones.
-check() {
+# Prints one open pull request as JSON: number, branch, head commit, and
+# optionally the author and the repository that holds the branch.
+pr() {
+  local number="$1"
+  local branch="$2"
+  local sha="$3"
+  local login="${4:-github-actions[bot]}"
+  local head_repo="${5:-${repo}}"
+  printf '{"number":%s,"user":{"login":"%s"},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"%s"}},"base":{"repo":{"full_name":"%s"}}}' \
+    "${number}" "${login}" "${branch}" "${sha}" "${head_repo}" "${repo}"
+}
+
+# Runs the script with the STUB_* values visible here, then checks its exit
+# status, the recorded dispatches and, when given, a line of its output.
+run_case() {
   local name="$1"
-  local prs="$2"
-  local tested="$3"
-  local expected="$4"
-  local log="${work}/${name}.log"
+  local expected_status="$2"
+  local expected_dispatches="$3"
+  local expected_output="${4:-}"
+  local log="${work}/case.log"
+  local output="${work}/case.out"
   local status=0
   : >"${log}"
 
-  STUB_PRS="${prs}" STUB_TESTED_SHAS="${tested}" STUB_LOG="${log}" PATH="${work}/bin:${PATH}" "${script}" >/dev/null || status="$?"
-  if [[ "${status}" -ne 0 ]]
+  GH_REPO="${repo}" STUB_LOG="${log}" PATH="${work}/bin:${PATH}" STUB_PULLS_PAGE1="${STUB_PULLS_PAGE1:-[]}" STUB_PULLS_PAGE2="${STUB_PULLS_PAGE2:-[]}" STUB_PULLS_FAIL="${STUB_PULLS_FAIL:-}" STUB_RUNS="${STUB_RUNS:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_DISPATCH_FAIL="${STUB_DISPATCH_FAIL:-}" STUB_MOVED="${STUB_MOVED:-}" "${script}" >"${output}" 2>&1 || status="$?"
+
+  local problems=''
+  if [[ "${status}" -ne "${expected_status}" ]]
   then
-    echo "FAIL ${name}: script exited with status ${status}"
-    failures=$((failures + 1))
-    return
+    problems+=" exit ${status}, expected ${expected_status};"
+  fi
+  local dispatches
+  dispatches="$(cat "${log}")"
+  if [[ "${dispatches}" != "${expected_dispatches}" ]]
+  then
+    problems+=" dispatched [${dispatches}], expected [${expected_dispatches}];"
+  fi
+  if [[ -n "${expected_output}" ]] && ! grep -qF -- "${expected_output}" "${output}"
+  then
+    problems+=" output lacks [${expected_output}];"
   fi
 
-  local actual
-  actual="$(cat "${log}")"
-  if [[ "${actual}" == "${expected}" ]]
+  if [[ -z "${problems}" ]]
   then
     echo "PASS ${name}"
   else
-    echo "FAIL ${name}: expected [${expected}] got [${actual}]"
+    echo "FAIL ${name}:${problems}"
+    sed 's/^/    /' "${output}"
     failures=$((failures + 1))
   fi
 }
 
-check "no open pull requests" '[]' '' ''
+STUB_PULLS_PAGE1='[]' run_case "no open pull requests" 0 ''
 
-check "every bump pull request already tested" \
-  '[{"headRefName":"bump-koegaki-1.13.13-47","headRefOid":"aaa111"}]' \
-  'aaa111' \
-  ''
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:success' \
+  run_case "a run that passed counts" 0 ''
 
-check "only untested bump branches start the tests" \
-  '[{"headRefName":"bump-koegaki-1.13.13-47","headRefOid":"aaa111"},
-    {"headRefName":"bump-gamendori-1.8-11","headRefOid":"bbb222"},
-    {"headRefName":"fix-readme","headRefOid":"ccc333"}]' \
-  'aaa111' \
-  'tests.yml bump-gamendori-1.8-11'
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:failure' \
+  run_case "a run that failed counts" 0 ''
 
-check "two untested bump branches both start" \
-  '[{"headRefName":"bump-koegaki-1.13.13-47","headRefOid":"aaa111"},
-    {"headRefName":"bump-gamendori-1.8-11","headRefOid":"bbb222"}]' \
-  '' \
-  'tests.yml bump-koegaki-1.13.13-47
-tests.yml bump-gamendori-1.8-11'
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:in_progress: aaa:queued:' \
+  run_case "a queued or running run counts" 0 ''
 
-# A failed pull request listing must fail the run, not pass silently.
-status=0
-STUB_PR_LIST_FAILS=1 STUB_PRS='[]' STUB_LOG="${work}/fails.log" PATH="${work}/bin:${PATH}" "${script}" >/dev/null 2>&1 || status="$?"
-if [[ "${status}" -eq 0 ]]
-then
-  echo "FAIL pull request listing error: script exited 0"
-  failures=$((failures + 1))
-else
-  echo "PASS pull request listing error stops the script"
-fi
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:action_required' \
+  run_case "a run waiting for approval does not count" 0 'tests.yml bump-koegaki-1.13.13'
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:cancelled aaa:completed:skipped aaa:completed:stale' \
+  run_case "cancelled, skipped and stale runs do not count" 0 'tests.yml bump-koegaki-1.13.13'
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 fix-readme bbb),$(pr 3 bump-gamendori-1.8 ccc someone)]" \
+  run_case "only bump branches from the bump workflow start" 0 'tests.yml bump-koegaki-1.13.13'
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa github-actions[bot] someone/homebrew-tap)]" \
+  run_case "a pull request from a fork is skipped" 0 '' "fork"
+
+STUB_PULLS_PAGE1="[$(pr 1 fix-readme bbb)]" STUB_PULLS_PAGE2="[$(pr 2 bump-gamendori-1.8 ccc)]" \
+  run_case "a bump pull request on the second page starts" 0 'tests.yml bump-gamendori-1.8'
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 bump-gamendori-1.8 ccc)]" STUB_RUNS_FAIL='aaa' \
+  run_case "a failed run listing does not stop the others" 1 'tests.yml bump-gamendori-1.8'
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 bump-gamendori-1.8 ccc)]" STUB_DISPATCH_FAIL='bump-koegaki-1.13.13' \
+  run_case "a failed dispatch does not stop the others" 1 'tests.yml bump-gamendori-1.8'
+
+STUB_PULLS_FAIL=1 run_case "a failed pull request listing fails the run" 1 ''
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_MOVED='1:ddd' \
+  run_case "a head that moved during dispatch is logged" 0 'tests.yml bump-koegaki-1.13.13' "moved from aaa to ddd"
 
 if [[ "${failures}" -gt 0 ]]
 then
