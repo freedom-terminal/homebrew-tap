@@ -1,0 +1,5 @@
+# Finder metadata
+.DS_Store
+
+# Copies that `brew style` writes next to each shell script while it formats it
+.*.formatted~
