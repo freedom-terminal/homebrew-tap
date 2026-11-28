@@ -33,15 +33,15 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 
 ## Rules for every cask
 
-1. `version` uses the Sparkle pair `short,build` when the download URL needs only the short version.
+1. `version` is the Sparkle short version. Use the pair `short,build` only when the download URL needs the build number; the strict audit rejects an unneeded build number.
 2. `sha256` is the real checksum of the file at `url`. Never `:no_check`.
 3. `url` must be the exact URL in the appcast enclosure for that version, or a pattern that produces it.
 4. `depends_on macos:` matches the app's minimum system version.
 5. `app` names the bundle exactly as it is inside the disk image.
 6. `zap` lists only files that belong to the direct-download build of that app, found on a real install. It must never match another app, the App Store build of the same app (for Koegaki: `com.vishutdhar.koegaki.mac.appstore`), or test leftovers. No broad globs.
 7. `uninstall quit:` names the app's bundle id so an uninstall closes the app first.
-9. A cask ships only the default update channel. Appcast items that carry a `sparkle:channel` (for example Koegaki's `canary`) are skipped by the cask and by the version check, so the tap never widens a staged rollout. A promotion (channel tag removed) is what opens the version pull request.
 8. Koegaki: its login item and any launch agent it registers are named in `uninstall` only if they exist in the shipped build; verify, do not assume.
+9. A cask ships only the default update channel. Appcast items that carry a `sparkle:channel` (for example Koegaki's `canary`) are skipped by the cask and by the version check, so the tap never widens a staged rollout. A promotion (channel tag removed) is what opens the version pull request.
 
 ## Rules for all text in the repository
 
