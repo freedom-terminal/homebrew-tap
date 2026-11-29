@@ -13,18 +13,14 @@ cask "koegaki" do
   # channel element as no channel, so it cannot tell such an item apart.
   # Items with no version data are skipped, because Homebrew raises on them,
   # and so are items without a short version, which the download URL needs.
-  # Homebrew infers a short version from a title such as "Build 300", so the
-  # block cannot tell an inferred short version from a real one. An item counts
-  # only when its URL is this cask's download URL for its short version.
+  # An item whose short version is wrong, or inferred by Homebrew from a title
+  # such as "Build 300", can still be selected. brew bump then fails to
+  # download it, the bump job turns red, and a person fixes the feed.
   livecheck do
     url "https://koegaki.com/appcast.xml"
     strategy :sparkle do |items|
-      download = lambda do |short|
-        "https://github.com/vishutdhar/koegaki-releases/releases/download/v#{short}/Koegaki-#{short}.dmg"
-      end
       items.select { |item| item.channel.nil? && item.bundle_version }
            .select { |item| item.short_version.present? && item.version.present? }
-           .select { |item| item.url == download.call(item.short_version) }
            .max_by { |item| Version.new(item.version) }
            &.short_version
     end

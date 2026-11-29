@@ -2,8 +2,7 @@
 <!-- Neither item has a date, and one has no version data. Homebrew gives both
      the same default date and then compares their version data while it sorts,
      which raises ArgumentError before a cask's livecheck block runs. This is
-     Homebrew's behavior; the test pins it so a change in Homebrew is noticed.
-     URL(short,build) stands for the cask's own download URL. -->
+     Homebrew's behavior; the test pins it so a change in Homebrew is noticed. -->
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Fixture</title>
@@ -16,7 +15,7 @@
             <sparkle:version>190</sparkle:version>
             <sparkle:shortVersionString>1.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="URL(1.9,190)" length="1" type="application/octet-stream"/>
+            <enclosure url="https://example.com/Fixture-1.9.dmg" length="1" type="application/octet-stream"/>
         </item>
     </channel>
 </rss>

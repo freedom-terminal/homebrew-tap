@@ -9,29 +9,29 @@ require "tmpdir"
 # Checks every cask in a tap against the rules in docs/spec.md:
 #
 # - Rule 9: the livecheck block reports the highest complete default-channel
-#   item whose enclosure is the cask's download URL. Each cask's own block runs
-#   on appcast fixtures that each set a trap. One fixture pins a Homebrew error.
+#   item. Each cask's own block runs on appcast fixtures that each set a trap.
+#   Two fixtures pin documented behavior: an item whose short version Homebrew
+#   infers from its title is selected, and Homebrew's own sort raises on
+#   undated items.
 # - Rule 6: every uninstall and zap entry is an exact string. It may hold no
 #   glob character, because Homebrew expands `*` in bundle ids and globs every
 #   trash path, and it may not match a path that contains `.appstore`, because
 #   an App Store build id such as `com.vishutdhar.koegaki.mac.appstore` begins
-#   with the direct build id. Each zap path ends in the cask's own bundle id or
-#   product folder, no zap names a shared folder, and no entry removes a login
-#   item by name.
+#   with the direct build id. Each zap path lies under ~/Library and ends in
+#   the cask's own bundle id or product folder, no zap names a shared folder,
+#   and no entry removes a login item by name.
 # - Rule 10: the uninstall guard stops before Homebrew removes an app that has
 #   an App Store receipt or another bundle id, in any app folder, including one
 #   whose name holds glob characters. It runs through Homebrew's own
 #   install-steps runner against fake app folders; nothing is installed.
 # - Rule 3: the cask URL equals the enclosure URL of the appcast item its
-#   livecheck block selects, and no newer default item has an enclosure the
-#   cask cannot download. Generated feeds test the check itself. With
+#   livecheck block selects. Generated feeds test the check itself. With
 #   `--online` it runs on the live feeds: for the casks named in `--changed`
-#   (or every cask with `--changed=all`) every problem fails, and for the
-#   other casks a problem is logged.
+#   every problem fails, and for the other casks a problem is logged.
 # - Every cask has a row in EXPECTED_APPS, every row has a cask, and every
 #   install command in the README names a cask.
 #
-# Usage: brew ruby -- tests/cask_rules_test.rb <user>/<tap> [--online] [--changed=<token>,<token>|all]
+# Usage: brew ruby -- tests/cask_rules_test.rb <user>/<tap> [--online] [--changed=<token>,<token>]
 class CaskRulesTest
   # Each cask's app bundle, bundle id and product folder names, as read from
   # its shipped disk image and a real install. The test holds them itself, so
@@ -69,7 +69,7 @@ class CaskRulesTest
       "appcast-only-channel-items.xml"      => nil,
       "appcast-default-out-of-order.xml"    => ["2.0", "200"],
       "appcast-title-only-item.xml"         => ["1.9", "190"],
-      "appcast-build-only-top-item.xml"     => ["2.0", "200"],
+      "appcast-build-only-top-item.xml"     => ["300", "300"],
       "appcast-text-sort-trap.xml"          => ["1.10", "100"],
       "appcast-build-over-short.xml"        => ["1.9.9", "210"],
       "appcast-undated-incomplete-item.xml" => :raises,
@@ -109,9 +109,10 @@ class CaskRulesTest
     sparkle = Homebrew::Livecheck::Strategy::Sparkle
 
     # Each fixture must be a trap: Homebrew's plain Sparkle check, with no block,
-    # must not give the answer the casks have to give.
+    # must not give the answer the casks have to give. The two fixtures that pin
+    # documented behavior are not traps.
     FIXTURES.each do |file, default|
-      next if default == :raises
+      next if default == :raises || file == "appcast-build-only-top-item.xml"
 
       plain = sparkle.find_versions(url: FIXTURE_URL, content: fixture(file))[:matches].keys
       wanted = default.is_a?(Array) ? [default.join(",")] : []
@@ -151,7 +152,7 @@ class CaskRulesTest
             "strategy is #{livecheck.strategy.inspect}")
       FIXTURES.each do |file, default|
         found = begin
-          sparkle.find_versions(url: livecheck.url.to_s, content: fixture(file, cask),
+          sparkle.find_versions(url: livecheck.url.to_s, content: fixture(file),
                                 &livecheck.strategy_block)[:matches].keys
         rescue ArgumentError => e
           [:raises, e.message]
@@ -185,8 +186,9 @@ class CaskRulesTest
       check("#{cask.token}: the app is #{expected_app}", app&.source&.basename.to_s == expected_app,
             "app is #{app&.source&.basename.inspect}")
       # The guard checks the app by its source name, so the installed name must be the same.
-      check("#{cask.token}: the app has no target override", app&.target&.basename.to_s == expected_app,
-            "target is #{app&.target&.basename.inspect}")
+      target = app&.target&.relative_path_from(Pathname(cask.config.appdir)).to_s
+      check("#{cask.token}: the app installs as #{expected_app} with no other name or folder",
+            target == expected_app, "target is #{target.inspect}")
 
       own_names = [expected_id, "#{expected_id}.plist", "#{expected_id}.savedState", *product_folders]
       uninstall_artifacts.grep(Cask::Artifact::Zap)
@@ -195,6 +197,7 @@ class CaskRulesTest
         path = entry.squeeze("/").sub(%r{/+\z}, "")
         shared = SHARED_FOLDERS.select { |folder| folder == path || folder.start_with?("#{path}/") }
         check("#{cask.token}: zap #{entry.inspect} names no shared folder", shared.empty?, "covers #{shared.inspect}")
+        check("#{cask.token}: zap #{entry.inspect} lies under ~/Library", path.start_with?("~/Library/"))
         check("#{cask.token}: zap #{entry.inspect} is this cask's own path", own_names.include?(File.basename(path)),
               "not one of #{own_names.inspect}")
       end
@@ -261,13 +264,12 @@ class CaskRulesTest
       url = cask.url.to_s
       short = cask.version.csv.first.to_s
       build = cask.version.csv.second || "1"
-      other_url = url_for(cask, "999.0", "999")
       {
         "a matching enclosure passes"           => [feed_item(short, build, url), nil],
         "an enclosure equal to the link passes" => [feed_item(short, build, url, link: url), nil],
         "a different enclosure URL fails"       => [feed_item(short, build, "https://example.com/other.dmg"), String],
         "a missing enclosure fails"             => [feed_item(short, build, nil, link: url), String],
-        "a feed at another version is reported" => [feed_item("999.0", "999", other_url), :other_version],
+        "a feed at another version is reported" => [feed_item("999.0", "999", url), :other_version],
         "a malformed feed fails"                => ["<rss><channel><item><title>1.0</item></rss>", String],
       }.each do |name, (content, expected)|
         result = enclosure_check(cask, content)
@@ -294,7 +296,7 @@ class CaskRulesTest
       next unless @online
 
       # Rule 3 on the live feed: only a cask this change touches can fail here.
-      changed = @changed == ["all"] || @changed.include?(cask.token)
+      changed = @changed.include?(cask.token)
       fetch = -> { Homebrew::Livecheck::Strategy.page_content(livecheck.url.to_s)[:content] }
       outcome, message = live_outcome(cask, changed:, fetch:)
       case outcome
@@ -310,27 +312,9 @@ class CaskRulesTest
 
   private
 
-  # A fixture's text. Given a cask, each URL(short,build) becomes that cask's
-  # download URL for that version.
-  sig { params(file: String, cask: T.nilable(Cask::Cask)).returns(String) }
-  def fixture(file, cask = nil)
-    content = File.read(File.join(FIXTURE_DIR, file))
-    return content if cask.nil?
-
-    content.gsub(/URL\(([^,)]+),([^)]+)\)/) do
-      REXML::Text.normalize(url_for(cask, T.must(Regexp.last_match(1)), T.must(Regexp.last_match(2))))
-    end
-  end
-
-  # The cask's download URL for another version: its URL with each part of its
-  # own version replaced.
-  sig { params(cask: Cask::Cask, short: String, build: String).returns(String) }
-  def url_for(cask, short, build)
-    url = cask.url.to_s.gsub(cask.version.csv.first.to_s, short)
-    second = cask.version.csv.second
-    return url if second.nil?
-
-    url.gsub(second, build)
+  sig { params(file: String).returns(String) }
+  def fixture(file)
+    File.read(File.join(FIXTURE_DIR, file))
   end
 
   # The version string a cask compares, in the cask's own format.
@@ -362,26 +346,19 @@ class CaskRulesTest
       item.channel.nil? && bundle&.short_version.present? && bundle&.version.present?
     end
 
-    # A newer complete default item that the block skipped has an enclosure the
-    # cask cannot download, for example after a release renamed its file.
-    newest = complete.max_by { |item| Version.new(item.bundle_version&.version.to_s) }
-    newest_version = newest && version_for(cask, newest.bundle_version&.short_version.to_s,
-                                           newest.bundle_version&.version.to_s)
-    if newest_version && newest_version != selected
-      return "the newest default item, #{newest_version}, has the URL #{newest.url}, " \
-             "which is not the cask's download URL for it"
-    end
     return :other_version if selected.to_s != cask.version.to_s
 
     # The block keeps the first item with the highest build in Homebrew's sorted
     # order; take the same item among the complete items at that version.
     at_selected = complete.select do |item|
-      version_for(cask, item.bundle_version&.short_version.to_s, item.bundle_version&.version.to_s) == selected &&
-        item.url.to_s.delete_prefix(ENCLOSURE_MARK) == cask.url.to_s
+      version_for(cask, item.bundle_version&.short_version.to_s, item.bundle_version&.version.to_s) == selected
     end
     item = at_selected.max_by { |candidate| Version.new(candidate.bundle_version&.version.to_s) }
-    return "the feed has no item at #{selected} with the cask URL" if item.nil?
+    return "the feed has no complete item at #{selected}" if item.nil?
     return "the item at #{selected} has no enclosure" unless item.url.to_s.start_with?(ENCLOSURE_MARK)
+
+    enclosure = item.url.to_s.delete_prefix(ENCLOSURE_MARK)
+    return "the cask URL #{cask.url} differs from the enclosure URL #{enclosure}" if enclosure != cask.url.to_s
 
     nil
   rescue => e

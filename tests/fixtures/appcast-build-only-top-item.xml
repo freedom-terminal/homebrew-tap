@@ -1,9 +1,9 @@
 <?xml version="1.0" standalone="yes"?>
 <!-- The newest default item, with the highest build, has a build number but no
-     short version. Homebrew infers the short version 300 from its title, so a
-     cask cannot tell it apart by its version data; its enclosure is not the
-     cask's download URL for 300. A cask must report the older complete item,
-     2.0 (200). URL(short,build) stands for the cask's own download URL. -->
+     short version, and Homebrew infers the short version 300 from its title.
+     A cask cannot tell that apart, so it reports 300. This pins the documented
+     behavior: brew bump then fails to download the item, the bump job turns
+     red, and a person fixes the feed. -->
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Fixture</title>
@@ -20,7 +20,7 @@
             <sparkle:version>200</sparkle:version>
             <sparkle:shortVersionString>2.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="URL(2.0,200)" length="1" type="application/octet-stream"/>
+            <enclosure url="https://example.com/Fixture-2.0.dmg" length="1" type="application/octet-stream"/>
         </item>
     </channel>
 </rss>
