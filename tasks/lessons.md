@@ -11,3 +11,6 @@ One line per lesson: the mistake, the rule that prevents it, the date.
 - `brew audit --except=livecheck_version` still reports a feed version mismatch, because `livecheck_https_availability` calls the same check; exclude both. (2026-11-29)
 - `brew` passes only `HOMEBREW_*` variables through to Ruby, and `brew ruby` reads flags such as `--online` as its own; name local harness variables `HOMEBREW_*` and pass script arguments after `--`. (2026-11-29)
 - A pull request that a workflow opens with `GITHUB_TOKEN` gets `pull_request` runs in an approval-required state, not no runs. Any logic that looks for earlier runs must ignore `action_required`, cancelled, skipped and stale runs. (2026-11-29)
+- Homebrew's install steps treat any path that holds `[`, `*`, `?` or `{` as a pattern in `if_path_exists`, so a guard wrapped in it was skipped for an app folder named like `Apps [Work]`. Run a guard check with the literal path as an argument. (2026-11-29)
+- A test that took its expected bundle id from the cask's own `quit:` would pass a typo copied into both places. Keep expected values in the test itself. (2026-11-29)
+- A list of changed files must fail safe: a push compared the tip with itself and found nothing to audit. When the base is empty, unknown or shares no history, treat every cask as changed. (2026-11-29)

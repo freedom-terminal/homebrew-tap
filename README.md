@@ -44,7 +44,9 @@ The tap follows each app's release feed. Once a day an automated check compares 
 brew uninstall --cask koegaki
 ```
 
-This asks the app to quit before removing it. If the app in your Applications folder is not the copy Homebrew installed, for example the App Store build, the uninstall stops with a message and leaves that app in place.
+This asks the app to quit before removing it. First, Homebrew checks the app in your Applications folder. If it has an App Store receipt, or a bundle id other than the one this cask installs, the uninstall stops with a message and the app stays where it is. The check reads the receipt and the bundle id; it cannot tell who installed a copy.
+
+When the check stops an uninstall, Homebrew may also drop its trust record for that cask. That is Homebrew's own behavior. To trust the cask again, run `brew trust --cask freedom-terminal/tap/koegaki` (or `gamendori`).
 
 To also remove the app's settings and history, add `--zap`:
 
@@ -60,7 +62,8 @@ Email support@freedom-terminal.com.
 
 ## For maintainers
 
-- `.github/workflows/tests.yml` runs on every pull request and on every push to `main`: a text rules check, `brew style`, `brew readall`, `brew audit --cask --strict --online` for every cask without the feed version check, the full audit for each cask the change touches, `tests/cask_rules_test.rb --online` and the script tests. The cask rules test fails if a livecheck block would pick an early-release item or a lower build, if an uninstall or zap entry holds a glob character or could match an App Store build's `.appstore` path, if the uninstall guard lets Homebrew remove a copy it did not install, or if a cask URL differs from its appcast enclosure.
+- `.github/workflows/tests.yml` runs on every pull request and on every push to `main`: a text rules check, `brew style`, `brew readall`, `brew audit --cask --strict --online` for every cask without the feed version check, the full audit for each cask the change touches (on a push, the casks changed since the commit before the push; when that range cannot be worked out, every cask), `tests/cask_rules_test.rb --online` and the script tests. The cask rules test fails if a livecheck block would pick an early-release item, a lower build or an incomplete item, if a cask's app or bundle id differs from the table in the test, if an uninstall or zap entry holds a glob character, could match an App Store build's `.appstore` path or names a shared folder, or if the uninstall guard lets Homebrew remove an app with an App Store receipt or another bundle id. For the casks a change touches it also fails when the cask URL differs from its appcast enclosure; for the other casks it logs that.
+- A release must never replace the bytes at a published download URL; a rebuild gets a new short version. If it happens anyway, open a pull request by hand with the new checksum.
 - `.github/workflows/bump.yml` runs daily and on demand. Its first job runs `brew bump`, which opens one pull request for each cask that is behind its feed. GitHub holds the tests run of a pull request opened with the built-in `GITHUB_TOKEN` until a person approves it, so a second job, with no write access to contents or pull requests, starts the tests workflow on each new bump pull request. In the repository settings, under Actions, General, Workflow permissions, turn on "Allow GitHub Actions to create and approve pull requests", or the bump workflow cannot open its pull requests.
 - Each cask's `livecheck` block takes the highest build among feed items without a Sparkle channel, so the tap ships what a new download from the app's website gets.
 

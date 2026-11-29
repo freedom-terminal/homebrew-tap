@@ -33,9 +33,9 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 
 ## Rules for every cask
 
-1. `version` is the Sparkle short version. Use the pair `short,build` only when the download URL needs the build number; the strict audit rejects an unneeded build number.
+1. `version` is the Sparkle short version. Use the pair `short,build` only when the download URL needs the build number; the strict audit rejects an unneeded build number. A release never replaces the bytes at a published URL: a rebuild gets a new short version. If a rebuild does replace them, the livecheck version does not change, so no bump pull request opens and new installs fail the checksum. Recovery is a hand pull request with the new checksum.
 2. `sha256` is the real checksum of the file at `url`. Never `:no_check`.
-3. `url` must be the exact URL in the appcast enclosure for that version, or a pattern that produces it.
+3. `url` must be the exact URL in the appcast enclosure for that version, or a pattern that produces it. The bump builds the new URL from the pattern. If a release renames the enclosure, the bump job fails loudly when the patterned URL serves nothing, and the enclosure check fails on the bump pull request, because the bump changed that cask. A person then fixes `url` by hand.
 4. `depends_on macos:` matches the app's minimum system version.
 5. `app` names the bundle exactly as it is inside the disk image.
 6. `zap` lists only files that belong to the direct-download build of that app, found on a real install. It must never match another app, the App Store build of the same app (for Koegaki: `com.vishutdhar.koegaki.mac.appstore`), or test leftovers. No broad globs. Every `uninstall` and `zap` entry is an exact string: no glob character and nothing that could match a path containing `.appstore`, because the App Store build id begins with the direct build id.
@@ -43,12 +43,12 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 7. `uninstall quit:` names the app's bundle id so an uninstall asks the app to quit first. Homebrew sends that request to any running copy with that bundle id, wherever it lives, so no test on this Mac runs an uninstall of these casks.
 8. Koegaki: its login item and any launch agent it registers are named in `uninstall` only if they exist in the shipped build; verify, do not assume. Checked in 1.13.11 (44): the app registers itself with `SMAppService.mainApp` and ships no login item helper and no launch agent. Homebrew's `login_item:` removes items by name or path through System Events and does not unregister an `SMAppService` registration, so the cask names no login item.
 9. A cask ships only the default update channel. Appcast items that carry a `sparkle:channel` (for example Koegaki's `canary`) are skipped by the cask and by the version check, so the tap never widens a staged rollout. A promotion (channel tag removed) is what opens the version pull request. Among the default items the cask takes the highest build, as Sparkle does, not the newest by date. Homebrew reads an empty `sparkle:channel` element as no channel, so such an item counts as default.
-10. An `uninstall_preflight_steps` guard stops the uninstall, with a message, when the app at the target path has an App Store receipt (`Contents/_MASReceipt`) or a bundle id other than the cask's, so Homebrew never removes a copy it did not install. Homebrew 7 deprecates the older `uninstall_preflight` block, and its style check requires the steps form.
+10. An `uninstall_preflight_steps` guard stops the uninstall, with a message, when the app at the target path has an App Store receipt (`Contents/_MASReceipt`) or a bundle id other than the cask's. It always runs, with the literal path as an argument, because Homebrew treats a path that holds `[`, `*`, `?` or `{` as a pattern in `if_path_exists`, and an app folder with such a name would skip a guarded check. The guard reads the receipt and the bundle id; it cannot tell who installed a copy. When it stops an uninstall, the app stays, and Homebrew may drop its trust record for that cask; that is Homebrew's own behavior. Homebrew 7 deprecates the older `uninstall_preflight` block, and its style check requires the steps form.
 
 ## Rules for all text in the repository
 
-1. No mention of any AI tool or model anywhere.
-2. No em dashes and no emojis.
+1. No mention of any AI tool or model anywhere. This rule is checked in review, not by `scripts/check-text.sh`, because a script would have to list the names it bans.
+2. No em or en dashes and no emojis. `scripts/check-text.sh` checks this rule and rule 3 in every tracked file.
 3. The only contact address is support@freedom-terminal.com.
 
 ## Migration of the old Gamendori tap (later change, not this one)
@@ -68,7 +68,7 @@ The GitHub organization `freedom-terminal` does not exist yet. Creating it needs
 3. The checksum in each cask equals `shasum -a 256` of the downloaded disk image.
 4. No install: `brew fetch --cask` from the local tap downloads each disk image and checks it against the cask checksum, a read-only mount of each image shows the expected app bundle name, bundle id, version and minimum system version (unmount it after), and `brew audit` and `brew livecheck` pass. Never install or uninstall a cask on this Mac, not even into a scratch `--appdir`. A second launchable copy breaks the one-copy rule, and an uninstall's `quit:` acts on the running app by bundle id, so it would quit the owner's copy in `/Applications` or `~/Applications`.
 5. The bump workflow, run locally against a cask with a lowered version, produces the correct version and checksum.
-6. `brew ruby -- tests/cask_rules_test.rb <tap> --online` passes. It runs each cask's livecheck block on three appcast fixtures (a canary item above a default item, only channel items, default items out of version order), checks that every uninstall and zap entry is exact and none removes a login item by name, runs the uninstall guard through Homebrew's install-steps runner against fake app folders, and checks that each cask URL equals the enclosure URL of the appcast item its livecheck selects.
+6. `brew ruby -- tests/cask_rules_test.rb <tap> --online --changed=<tokens>` passes. It runs each cask's livecheck block on six appcast fixtures (a canary item above a default item, only channel items, default items out of version order, a title-only item, a build-only top item, and builds that sort wrong as text), checks each cask's app and bundle id against a table in the test, checks that every uninstall and zap entry is exact, none removes a login item by name and no zap names a shared folder, runs the uninstall guard through Homebrew's install-steps runner against fake app folders, including folders whose names hold pattern characters, and checks the enclosure URL logic on generated feeds. Online, it compares each cask URL with the enclosure URL of the item its livecheck selects: a problem fails a changed cask and is logged for the others.
 7. `scripts/check-text.sh`, `scripts/dispatch-bump-tests-test.sh`, `scripts/changed-casks-test.sh` and `scripts/check-text-test.sh` pass.
 
 ## Free-tier note
