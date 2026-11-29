@@ -6,40 +6,84 @@ require "tmpdir"
 
 # Checks every cask in a tap against the rules in docs/spec.md:
 #
-# - Rule 9: the livecheck block reports the highest default-channel item.
-#   Each cask's own block runs on appcast fixtures: a canary item above a
-#   default item, only channel items, and default items whose dates are out
-#   of version order.
+# - Rule 9: the livecheck block reports the highest complete default-channel
+#   item. Each cask's own block runs on appcast fixtures that each set a trap.
 # - Rule 6: every uninstall and zap entry is an exact string. It may hold no
 #   glob character, because Homebrew expands `*` in bundle ids and globs every
 #   trash path, and it may not match a path that contains `.appstore`, because
 #   an App Store build id such as `com.vishutdhar.koegaki.mac.appstore` begins
-#   with the direct build id. No entry may remove a login item by name.
-# - Rule 10: the uninstall guard stops before Homebrew removes an app it did
-#   not install. It runs through Homebrew's own install-steps runner against
-#   fake app folders in a temporary folder; nothing is installed or launched.
-# - With `--online`, the cask URL equals the enclosure URL of the appcast item
-#   its livecheck block selects, whenever the cask is at that version.
+#   with the direct build id. No zap may name a shared folder, and no entry may
+#   remove a login item by name.
+# - Rule 10: the uninstall guard stops before Homebrew removes an app that has
+#   an App Store receipt or another bundle id, in any app folder, including one
+#   whose name holds glob characters. It runs through Homebrew's own
+#   install-steps runner against fake app folders; nothing is installed.
+# - Rule 3: the cask URL equals the enclosure URL of the appcast item its
+#   livecheck block selects. Generated feeds test the check itself. With
+#   `--online` it runs on the live feeds: for the casks named in `--changed`
+#   every problem fails, and for the other casks a problem is logged.
 #
-# Usage: brew ruby tests/cask_rules_test.rb <user>/<tap> [--online]
+# Usage: brew ruby -- tests/cask_rules_test.rb <user>/<tap> [--online] [--changed=<token>,<token>]
 class CaskRulesTest
+  # Each cask's app bundle and bundle id, as read from its shipped disk image.
+  # The test holds them itself, so a typo copied into a cask cannot pass.
+  EXPECTED_APPS = T.let(
+    {
+      "gamendori" => ["Gamendori.app", "com.vishutdhar.gamendori"],
+      "koegaki"   => ["KoegakiMac.app", "com.vishutdhar.koegaki.mac"],
+    }.freeze,
+    T::Hash[String, T::Array[String]],
+  )
+  # Folders that other apps share or that hold other apps' folders. No zap may
+  # name one of them or a folder that contains one of them.
+  SHARED_FOLDERS = [
+    "~/Library",
+    "~/Library/Application Support",
+    "~/Library/Application Support/CrashReporter",
+    "~/Library/Application Support/FluidAudio",
+    "~/Library/Caches",
+    "~/Library/Caches/org.sparkle-project.Sparkle",
+    "~/Library/Containers",
+    "~/Library/Group Containers",
+    "~/Library/HTTPStorages",
+    "~/Library/LaunchAgents",
+    "~/Library/Logs",
+    "~/Library/Preferences",
+    "~/Library/Saved Application State",
+    "~/Library/WebKit",
+  ].freeze
+  # The default item each fixture must yield, as [short version, build], or nil for none.
   FIXTURES = T.let(
     {
       "appcast-canary-above-default.xml" => ["1.9", "190"],
       "appcast-only-channel-items.xml"   => nil,
       "appcast-default-out-of-order.xml" => ["2.0", "200"],
+      "appcast-title-only-item.xml"      => ["1.9", "190"],
+      "appcast-build-only-top-item.xml"  => ["2.0", "200"],
+      "appcast-text-sort-trap.xml"       => ["1.10", "100"],
     }.freeze,
     T::Hash[String, T.nilable(T::Array[String])],
   )
   FIXTURE_DIR = File.join(__dir__, "fixtures").freeze
   FIXTURE_URL = "https://example.com/appcast.xml"
+  # App folder names that make a path a glob pattern, plus spaces and quotes.
+  APPDIR_NAMES = [
+    "Apps",
+    "Apps [Work]",
+    "Apps *",
+    "Apps ?",
+    "Apps {a,b}",
+    "Apps With Space",
+    %q(Apps 'single" double),
+  ].freeze
   GLOB_CHARACTERS = /[*?\[\]{}]/
   KEPT_EXTENSIONS = [".plist", ".savedState"].freeze
 
-  sig { params(tap: Tap, online: T::Boolean).void }
-  def initialize(tap, online:)
+  sig { params(tap: Tap, online: T::Boolean, changed: T::Array[String]).void }
+  def initialize(tap, online:, changed:)
     @tap = tap
     @online = online
+    @changed = changed
     @failures = T.let(0, Integer)
   end
 
@@ -48,19 +92,29 @@ class CaskRulesTest
   def run
     sparkle = Homebrew::Livecheck::Strategy::Sparkle
 
-    # Without a filter the newest item by date wins, so each fixture must put
-    # an item the casks have to skip on top, or the livecheck checks prove nothing.
-    FIXTURES.each_key do |file|
-      newest = sparkle.find_versions(url: FIXTURE_URL, content: fixture(file))[:matches].keys
-      skipped_on_top = newest.any? && FIXTURES[file] != newest.first&.split(",")
-      check("fixture #{file}: an item to skip is newest by date", skipped_on_top, "got #{newest.inspect}")
+    # Each fixture must be a trap: Homebrew's plain Sparkle check, with no block,
+    # must not give the answer the casks have to give.
+    FIXTURES.each do |file, default|
+      plain = sparkle.find_versions(url: FIXTURE_URL, content: fixture(file))[:matches].keys
+      check("fixture #{file}: the plain Sparkle check gives another answer", plain != [default&.join(",")].compact,
+            "got #{plain.inspect}")
     end
+    # The ordering trap must also defeat sorting by build text and by short version text.
+    trap_items = sparkle.items_from_content(fixture("appcast-text-sort-trap.xml"))
+    by_build_text = trap_items.max_by { |item| item.version.to_s }&.short_version
+    by_short_text = trap_items.max_by { |item| item.short_version.to_s }&.short_version
+    check("fixture appcast-text-sort-trap.xml: text sorting picks another item",
+          [by_build_text, by_short_text].none?("1.10"), "got #{[by_build_text, by_short_text].inspect}")
 
     casks = @tap.cask_files.map { |path| Cask::CaskLoader.load("#{@tap.name}/#{path.basename(".rb")}") }
     check("tap has casks", casks.any?, "no casks in #{@tap.name}")
 
     casks.each do |cask|
-      # Rule 9: the cask's own livecheck block reports the highest default item.
+      expected_app, expected_id = EXPECTED_APPS[cask.token]
+      check("#{cask.token}: the test lists its app and bundle id", expected_app.present? && expected_id.present?)
+      next if expected_app.nil? || expected_id.nil?
+
+      # Rule 9: the cask's own livecheck block reports the highest complete default item.
       livecheck = cask.livecheck
       check("#{cask.token}: livecheck uses the Sparkle strategy", livecheck.strategy == :sparkle,
             "strategy is #{livecheck.strategy.inspect}")
@@ -70,18 +124,33 @@ class CaskRulesTest
         else
           []
         end
-        found = sparkle.find_versions(url: livecheck.url.to_s, content: fixture(file),
-                                      &livecheck.strategy_block)[:matches].keys
+        found = begin
+          sparkle.find_versions(url: livecheck.url.to_s, content: fixture(file),
+                                &livecheck.strategy_block)[:matches].keys
+        rescue => e
+          ["raised #{e.class}: #{e.message}"]
+        end
         check("#{cask.token}: livecheck on #{file} reports #{expected.inspect}", found == expected,
               "got #{found.inspect}")
       end
 
-      # Rule 6: every uninstall and zap entry is exact, and none is name based.
+      # Rule 6: every uninstall and zap entry is exact, none is name based, and no zap names a shared folder.
       uninstall_artifacts = cask.artifacts.grep(Cask::Artifact::AbstractUninstall)
       entries = uninstall_artifacts.flat_map { |artifact| directive_strings(artifact.directives) }
       check("#{cask.token}: has uninstall or zap entries", entries.any?)
       name_based = uninstall_artifacts.select { |artifact| artifact.directives.key?(:login_item) }
       check("#{cask.token}: no entry removes a login item by name", name_based.empty?)
+      quit = uninstall_artifacts.grep(Cask::Artifact::Uninstall).first&.directives&.fetch(:quit, nil)
+      check("#{cask.token}: uninstall quits #{expected_id}", quit == expected_id, "quit is #{quit.inspect}")
+      app_name = cask.artifacts.grep(Cask::Artifact::App).first&.source&.basename.to_s
+      check("#{cask.token}: the app is #{expected_app}", app_name == expected_app, "app is #{app_name.inspect}")
+
+      zap_entries = uninstall_artifacts.grep(Cask::Artifact::Zap)
+                                       .flat_map { |artifact| directive_strings(artifact.directives) }
+      zap_entries.each do |entry|
+        shared = SHARED_FOLDERS.select { |folder| folder == entry || folder.start_with?("#{entry}/") }
+        check("#{cask.token}: zap #{entry.inspect} names no shared folder", shared.empty?, "covers #{shared.inspect}")
+      end
 
       entries.each do |entry|
         check("#{cask.token}: #{entry.inspect} has no glob character", !entry.match?(GLOB_CHARACTERS))
@@ -105,57 +174,77 @@ class CaskRulesTest
               "matches #{matched.inspect}")
       end
 
-      # Rule 10: the uninstall guard lets Homebrew remove only the copy it installed.
-      app_name = cask.artifacts.grep(Cask::Artifact::App).first&.source&.basename.to_s
-      bundle_id = uninstall_artifacts.grep(Cask::Artifact::Uninstall).first&.directives&.fetch(:quit, nil)
+      # Rule 10: in every app folder, the guard lets Homebrew remove only an app
+      # with the expected bundle id and no App Store receipt.
       has_guard = cask.artifacts.grep(Cask::Artifact::UninstallPreflightSteps).any?
-      check("#{cask.token}: has an uninstall guard", has_guard && app_name.present? && bundle_id.is_a?(String))
-      if has_guard && app_name.present? && bundle_id.is_a?(String)
+      check("#{cask.token}: has an uninstall guard", has_guard)
+      if has_guard
         guard_cases = [
-          ["no app at the target lets the uninstall continue", nil, false, true],
-          ["this cask's app lets the uninstall continue", bundle_id, false, true],
-          ["an App Store receipt stops the uninstall", bundle_id, true, false],
-          ["another bundle id stops the uninstall", "#{bundle_id}.appstore", false, false],
+          ["no app lets the uninstall continue", nil, false, true],
+          ["the expected app lets the uninstall continue", expected_id, false, true],
+          ["an App Store receipt stops the uninstall", expected_id, true, false],
+          ["another bundle id stops the uninstall", "#{expected_id}.appstore", false, false],
           ["an app with no readable bundle id stops the uninstall", "", false, false],
         ]
         Dir.mktmpdir(["cask-guard-", ".noindex"]) do |root|
-          guard_cases.each_with_index do |(name, app_id, receipt, continues), index|
-            appdir = Pathname(root)/"case#{index}"
-            appdir.mkpath
-            write_app(appdir/app_name, app_id, receipt:) unless app_id.nil?
+          APPDIR_NAMES.each_with_index do |appdir_name, folder_index|
+            guard_cases.each_with_index do |(name, app_id, receipt, continues), case_index|
+              # A fresh parent per case keeps each app folder name exact.
+              appdir = Pathname(root)/"#{folder_index}-#{case_index}"/appdir_name
+              appdir.mkpath
+              write_app(appdir/expected_app, app_id, receipt:) unless app_id.nil?
 
-            # Run the cask's guard through Homebrew's runner with `appdir` as the target folder.
-            cask.config = Cask::Config.new(explicit: { appdir: appdir.to_s })
-            continued = begin
-              cask.artifacts.grep(Cask::Artifact::UninstallPreflightSteps).each do |guard|
-                guard.uninstall_phase(command: SystemCommand)
+              # Run the cask's guard through Homebrew's runner with `appdir` as the target folder.
+              cask.config = Cask::Config.new(explicit: { appdir: appdir.to_s })
+              continued = begin
+                cask.artifacts.grep(Cask::Artifact::UninstallPreflightSteps).each do |guard|
+                  guard.uninstall_phase(command: SystemCommand)
+                end
+                true
+              rescue ErrorDuringExecution, Cask::CaskError
+                false
               end
-              true
-            rescue ErrorDuringExecution, Cask::CaskError
-              false
+              check("#{cask.token}: in #{appdir_name.inspect}, #{name}", continued == continues)
             end
-            check("#{cask.token}: #{name}", continued == continues)
           end
         end
       end
 
+      # Rule 3: the enclosure check itself, on feeds built for this cask.
+      url = cask.url.to_s
+      short = cask.version.to_s
+      {
+        "a matching enclosure passes"           => [feed_item(short, "1", url), nil],
+        "a different enclosure URL fails"       => [feed_item(short, "1", "https://example.com/other.dmg"), String],
+        "a missing enclosure fails"             => [feed_item(short, "1", nil), String],
+        "a feed at another version is reported" => [feed_item("999.0", "999", url), :other_version],
+        "a malformed feed fails"                => ["<rss><channel><item><title>1.0</item></rss>", String],
+      }.each do |name, (content, expected)|
+        result = enclosure_check(cask, content)
+        passed = if expected.is_a?(Class)
+          result.is_a?(expected)
+        else
+          result == expected
+        end
+        check("#{cask.token}: enclosure check: #{name}", passed, "got #{result.inspect}")
+      end
+
       next unless @online
 
-      # The cask URL must be the enclosure URL of the item livecheck selects.
-      content = Homebrew::Livecheck::Strategy.page_content(livecheck.url.to_s)[:content].to_s
-      selected = sparkle.find_versions(url: livecheck.url.to_s, content:, &livecheck.strategy_block)[:matches]
-                        .keys.first
-      if selected != cask.version.to_s
-        puts "SKIP #{cask.token}: feed selects #{selected.inspect}, cask is #{cask.version}; " \
-             "the URL check runs once the bump pull request is merged"
-        next
+      # Rule 3 on the live feed: only a cask this change touches can fail here.
+      changed = @changed.include?(cask.token)
+      content = Homebrew::Livecheck::Strategy.page_content(livecheck.url.to_s)[:content]
+      result = enclosure_check(cask, content)
+      if result.nil?
+        check("#{cask.token}: url equals the live appcast enclosure URL", true)
+      elsif result == :other_version
+        puts "SKIP #{cask.token}: the live feed selects another version than #{cask.version}; " \
+             "the feed audit covers that"
+      elsif changed
+        check("#{cask.token}: url equals the live appcast enclosure URL", false, result.to_s)
+      else
+        puts "SKIP #{cask.token}: not changed here, so this is logged, not failed: #{result}"
       end
-      item = sparkle.filter_items(sparkle.items_from_content(content)).select do |candidate|
-        candidate.channel.nil? && candidate.bundle_version &&
-          version_for(cask, candidate.short_version.to_s, candidate.version.to_s) == selected
-      end.max_by(&:bundle_version)
-      check("#{cask.token}: url equals the appcast enclosure URL", item&.url == cask.url.to_s,
-            "cask #{cask.url} feed #{item&.url.inspect}")
     end
 
     puts(@failures.positive? ? "#{@failures} failed" : "all passed")
@@ -173,6 +262,50 @@ class CaskRulesTest
   sig { params(cask: Cask::Cask, short: String, build: String).returns(String) }
   def version_for(cask, short, build)
     cask.version&.csv&.second ? "#{short},#{build}" : short
+  end
+
+  # Returns nil when the cask URL equals the enclosure URL of the item its
+  # livecheck block selects from `content`, :other_version when the block
+  # selects another version, or a message that describes the problem.
+  sig { params(cask: Cask::Cask, content: T.nilable(String)).returns(T.nilable(T.any(Symbol, String))) }
+  def enclosure_check(cask, content)
+    return "the feed could not be fetched" if content.blank?
+
+    sparkle = Homebrew::Livecheck::Strategy::Sparkle
+    selected = sparkle.versions_from_content(content, &cask.livecheck.strategy_block).first
+    return :other_version if selected.to_s != cask.version.to_s
+
+    # The block keeps the first item with the highest build in Homebrew's sorted
+    # order; take the same item among the complete items at that version.
+    sorted = sparkle.sort_items(sparkle.filter_items(sparkle.items_from_content(content)))
+    candidates = sorted.select do |candidate|
+      bundle = candidate.bundle_version
+      candidate.channel.nil? && bundle&.short_version.present? && bundle&.version.present? &&
+        version_for(cask, bundle.short_version.to_s, bundle.version.to_s) == selected
+    end
+    item = candidates.max_by { |candidate| Version.new(candidate.bundle_version&.version.to_s) }
+    return "the feed has no complete item at #{selected}" if item.nil?
+    # Homebrew falls back to the item's <link> when it has no enclosure URL.
+    return "the item at #{selected} has no enclosure URL" if item.url.blank? || item.url == item.link
+    return "the cask URL #{cask.url} differs from the enclosure URL #{item.url}" if item.url != cask.url.to_s
+
+    nil
+  rescue => e
+    "the feed could not be read: #{e.message}"
+  end
+
+  # One default-channel appcast item, with an enclosure when `url` is given.
+  sig { params(short: String, build: String, url: T.nilable(String)).returns(String) }
+  def feed_item(short, build, url)
+    enclosure = url ? %Q(<enclosure url="#{url}" length="1" type="application/octet-stream"/>) : ""
+    <<~XML
+      <?xml version="1.0"?>
+      <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel>
+      <item><title>#{short}</title><link>https://example.com/notes</link>
+      <sparkle:version>#{build}</sparkle:version><sparkle:shortVersionString>#{short}</sparkle:shortVersionString>
+      #{enclosure}</item>
+      </channel></rss>
+    XML
   end
 
   # Writes a fake app folder holding only an Info.plist, so nothing in it can launch.
@@ -218,8 +351,11 @@ class CaskRulesTest
 end
 
 online = ARGV.delete("--online").present?
-tap_name = ARGV.fetch(0) { abort "Usage: brew ruby tests/cask_rules_test.rb <user>/<tap> [--online]" }
+changed_argument = ARGV.find { |argument| argument.start_with?("--changed=") }
+ARGV.delete(changed_argument) if changed_argument
+changed = changed_argument.to_s.delete_prefix("--changed=").split(",").map(&:strip).reject(&:empty?)
+tap_name = ARGV.fetch(0) { abort "Usage: brew ruby -- tests/cask_rules_test.rb <user>/<tap> [options]" }
 tap = Tap.fetch(tap_name)
 abort "#{tap_name} is not tapped" unless tap.installed?
-failures = CaskRulesTest.new(tap, online:).run
+failures = CaskRulesTest.new(tap, online:, changed:).run
 exit 1 if failures.positive?

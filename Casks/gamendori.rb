@@ -11,10 +11,13 @@ cask "gamendori" do
   # Items with a Sparkle channel go only to Macs that opt in to early releases,
   # so the cask follows the highest item without one. Homebrew reads an empty
   # channel element as no channel, so it cannot tell such an item apart.
+  # Items with no version data are skipped, because Homebrew raises on them,
+  # and so are items without a short version, which the download URL needs.
   livecheck do
     url "https://gamendori.com/appcast.xml"
     strategy :sparkle do |items|
-      items.select { |item| item.channel.nil? && item.version.present? }
+      items.select { |item| item.channel.nil? && item.bundle_version }
+           .select { |item| item.short_version.present? && item.version.present? }
            .max_by { |item| Version.new(item.version) }
            &.short_version
     end
@@ -27,29 +30,30 @@ cask "gamendori" do
 
   # The App Store build also installs as Gamendori.app. Stop before Homebrew
   # removes an app there that has an App Store receipt or another bundle id.
+  # The check always runs with the literal path, so an app folder whose name
+  # looks like a pattern cannot skip it.
   uninstall_preflight_steps do
-    if_path_exists "Gamendori.app", base: :appdir do
-      run "/bin/sh",
-          args: [
-            "-c",
-            <<~SH,
-              found="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist" 2>/dev/null)"
-              if [ -e "$1/Contents/_MASReceipt" ]; then
-                reason="it has an App Store receipt"
-              elif [ "$found" != "$2" ]; then
-                reason="its bundle id is '$found', not $2"
-              else
-                exit 0
-              fi
-              echo "Homebrew did not install $1: $reason. Homebrew left it in place." >&2
-              echo "To remove only the Homebrew record, move that app out of its folder, run brew uninstall again, then move it back." >&2
-              exit 1
-            SH
-            "sh",
-            "{{appdir}}/Gamendori.app",
-            "com.vishutdhar.gamendori",
-          ]
-    end
+    run "/bin/sh",
+        args: [
+          "-c",
+          <<~SH,
+            [ -e "$1" ] || exit 0
+            found="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist" 2>/dev/null)"
+            if [ -e "$1/Contents/_MASReceipt" ]; then
+              reason="it has an App Store receipt"
+            elif [ "$found" != "$2" ]; then
+              reason="its bundle id is '$found', not $2"
+            else
+              exit 0
+            fi
+            echo "Homebrew stopped this uninstall and left $1 in place: $reason." >&2
+            echo "See https://github.com/freedom-terminal/homebrew-tap#uninstall" >&2
+            exit 1
+          SH
+          "sh",
+          "{{appdir}}/Gamendori.app",
+          "com.vishutdhar.gamendori",
+        ]
   end
 
   uninstall quit: "com.vishutdhar.gamendori"
