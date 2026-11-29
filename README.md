@@ -40,6 +40,10 @@ Each app updates itself from inside the app, so you do not need Homebrew to get 
 
 The tap follows each app's release feed. Once a day an automated check compares every cask with its feed, and when a cask is behind it opens a pull request with the new version and checksum. A person reviews and merges that pull request; nothing merges by itself. Early releases that an app offers only to Macs that opt in never reach the tap.
 
+## If the App Store build is already installed
+
+Gamendori is also sold on the Mac App Store, and that build has the same app name. When `/Applications/Gamendori.app` is the App Store build, a plain `brew install --cask` stops because an app is already there. With `--adopt`, which `brew bundle` uses, Homebrew keeps the App Store build and only records the cask as installed; it does not replace the app. Nothing is lost: `brew uninstall --cask gamendori` then stops at the App Store receipt and leaves the app in place. To use the direct-download build, delete the App Store build first, then install the cask.
+
 ## Uninstall
 
 ```sh

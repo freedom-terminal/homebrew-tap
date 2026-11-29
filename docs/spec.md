@@ -48,6 +48,8 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 
 12. The daily bump run is its own retry. A short outage of a feed or of the GitHub API during one run can end green with no pull request; the next daily run opens it. A release may reach the tap one day late. No extra retry logic. Two limits of the platform are handled by a person and written in the README maintainer notes: Homebrew skips a version that an earlier pull request, open or closed, already names in its title; and GitHub turns off the schedule after 60 days without repository activity.
 
+13. The guard runs at uninstall only. `brew install --adopt` and `brew bundle` can record a cask over an App Store build that sits at the same path; Homebrew keeps that app and the guard later stops the uninstall, so nothing is lost. This is Homebrew behavior and the README describes it. No install guard.
+
 ## Rules for all text in the repository
 
 1. No mention of any AI tool or model anywhere. This rule is checked in review, not by `scripts/check-text.sh`, because a script would have to list the names it bans.
