@@ -1,0 +1,26 @@
+<?xml version="1.0" standalone="yes"?>
+<!-- A later build carries a lower short version: 1.9.9 (210) after 2.0 (200),
+     and 2.0 is newer by date. Sparkle ranks by build, so a cask must report
+     1.9.9 (210); ranking by short version or by date gives 2.0.
+     URL(short,build) stands for the cask's own download URL. -->
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Fixture</title>
+        <item>
+            <title>2.0</title>
+            <pubDate>Wed, 25 Nov 2026 09:00:00 -0500</pubDate>
+            <sparkle:version>200</sparkle:version>
+            <sparkle:shortVersionString>2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="URL(2.0,200)" length="1" type="application/octet-stream"/>
+        </item>
+        <item>
+            <title>1.9.9</title>
+            <pubDate>Tue, 10 Nov 2026 09:00:00 -0500</pubDate>
+            <sparkle:version>210</sparkle:version>
+            <sparkle:shortVersionString>1.9.9</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="URL(1.9.9,210)" length="1" type="application/octet-stream"/>
+        </item>
+    </channel>
+</rss>

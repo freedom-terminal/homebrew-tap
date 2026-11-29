@@ -12,7 +12,7 @@
             <sparkle:version>99</sparkle:version>
             <sparkle:shortVersionString>1.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://example.com/Fixture-1.9.dmg" length="1" type="application/octet-stream"/>
+            <enclosure url="URL(1.9,99)" length="1" type="application/octet-stream"/>
         </item>
         <item>
             <title>1.10</title>
@@ -20,7 +20,7 @@
             <sparkle:version>100</sparkle:version>
             <sparkle:shortVersionString>1.10</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://example.com/Fixture-1.10.dmg" length="1" type="application/octet-stream"/>
+            <enclosure url="URL(1.10,100)" length="1" type="application/octet-stream"/>
         </item>
     </channel>
 </rss>

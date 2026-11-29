@@ -47,6 +47,23 @@ jobs:
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
         run: brew bump --casks --no-fork --open-pr --tap="$TAP_NAME"
 
+  # Livecheck skips a release whose enclosure is not the cask's download URL,
+  # so a renamed enclosure would open no bump pull request. This daily check
+  # treats every cask as changed, so such a feed turns the scheduled run red.
+  check-feeds:
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
+
+      - name: Check every cask against its live feed
+        env:
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew ruby -- tests/cask_rules_test.rb "$TAP_NAME" --online --changed=all
+
   # A separate job, so the script that starts the tests holds no write access
   # to the repository contents or to pull requests.
   start-tests:
