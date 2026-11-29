@@ -55,27 +55,48 @@ jobs:
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
         run: brew audit --cask --strict --online --except=livecheck_version,livecheck_https_availability --tap="$TAP_NAME"
 
+      # On a push the range runs from the commit before the push to the pushed
+      # tip; otherwise from where this branch left the default branch. When the
+      # range cannot be worked out, every cask counts as changed.
+      - name: Find the casks this change adds or modifies
+        id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]
+          then
+            changed="$(scripts/changed-casks.sh "${BEFORE:-}" HEAD)"
+          else
+            changed="$(scripts/changed-casks.sh)"
+          fi
+          echo "Changed casks: ${changed:-none}"
+          echo "casks=$(tr '\n' ',' <<<"${changed}" | sed 's/,$//')" >>"${GITHUB_OUTPUT}"
+
       - name: Audit each changed cask against its feed
         env:
+          CHANGED: ${{ steps.changed.outputs.casks }}
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
         run: |
-          changed="$(scripts/changed-casks.sh)"
-          if [[ -z "${changed}" ]]
+          if [[ -z "${CHANGED}" ]]
           then
             echo "No cask changed, so no feed version audit is needed."
             exit 0
           fi
+          IFS=',' read -r -a tokens <<<"${CHANGED}"
           casks=()
-          while IFS= read -r token
+          for token in "${tokens[@]}"
           do
             casks+=("${TAP_NAME}/${token}")
-          done <<<"${changed}"
+          done
           brew audit --cask --strict --online "${casks[@]}"
 
+      # The live enclosure check fails only for the changed casks; for the
+      # others a feed that is down, malformed or different is logged.
       - name: Check the livecheck filter, exact uninstall and zap entries, the uninstall guard and enclosure URLs
         env:
+          CHANGED: ${{ steps.changed.outputs.casks }}
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
-        run: brew ruby -- tests/cask_rules_test.rb "$TAP_NAME" --online
+        run: brew ruby -- tests/cask_rules_test.rb "$TAP_NAME" --online --changed="$CHANGED"
 
       - name: Test the scripts
         run: |

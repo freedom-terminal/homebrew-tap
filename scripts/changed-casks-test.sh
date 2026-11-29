@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests for changed-casks.sh. Builds a throwaway git repository with a main
-# branch and a feature branch, then checks which cask tokens the script prints.
+# Tests for changed-casks.sh. Builds throwaway git repositories and checks
+# which cask tokens the script prints for each kind of base.
 #
 # Usage: scripts/changed-casks-test.sh
 
@@ -9,17 +9,22 @@ set -euo pipefail
 script="$(cd "$(dirname "$0")" && pwd)/changed-casks.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
+repo="${work}/repo"
 failures=0
 
 git_quiet() {
-  git -C "${work}/repo" -c user.name=test -c user.email=test -c commit.gpgsign=false "$@" >/dev/null 2>&1
+  git -C "${repo}" -c user.name=test -c user.email=test -c commit.gpgsign=false "$@" >/dev/null 2>&1
 }
 
+# Runs the script in a repository with the given arguments and compares the
+# tokens it prints with the expected ones.
 check() {
   local name="$1"
-  local expected="$2"
+  local directory="$2"
+  local expected="$3"
+  shift 3
   local actual
-  actual="$(cd "${work}/repo" && "${script}" main 2>&1)" || actual="script failed: ${actual:-}"
+  actual="$(cd "${directory}" && "${script}" "$@" 2>/dev/null)" || actual="script failed: ${actual:-}"
   if [[ "${actual}" == "${expected}" ]]
   then
     echo "PASS ${name}"
@@ -29,37 +34,91 @@ check() {
   fi
 }
 
-mkdir -p "${work}/repo/Casks"
+mkdir -p "${repo}/Casks"
 git_quiet init --initial-branch=main
-echo 'cask "a" do end' >"${work}/repo/Casks/a.rb"
-echo 'cask "b" do end' >"${work}/repo/Casks/b.rb"
-echo 'cask "e" do end' >"${work}/repo/Casks/e.rb"
-echo "readme" >"${work}/repo/README.md"
+echo 'cask "a" do end' >"${repo}/Casks/a.rb"
+echo 'cask "b" do end' >"${repo}/Casks/b.rb"
+echo 'cask "e" do end' >"${repo}/Casks/e.rb"
+echo "readme" >"${repo}/README.md"
 git_quiet add --all
 git_quiet commit --message base
 
 git_quiet switch --create docs-only
-echo "more readme" >>"${work}/repo/README.md"
+echo "more readme" >>"${repo}/README.md"
 git_quiet commit --all --message docs
-check "a branch that changes no cask prints nothing" ''
+check "a branch that changes no cask prints nothing" "${repo}" '' main
 
 git_quiet switch main
 git_quiet switch --create casks
-echo "# changed" >>"${work}/repo/Casks/a.rb"
+echo "# changed" >>"${repo}/Casks/a.rb"
 git_quiet rm --quiet Casks/b.rb
-echo 'cask "c" do end' >"${work}/repo/Casks/c.rb"
-echo "notes" >"${work}/repo/Casks/notes.txt"
+echo 'cask "c" do end' >"${repo}/Casks/c.rb"
+echo "notes" >"${repo}/Casks/notes.txt"
 git_quiet add --all
 git_quiet commit --message casks
 
 # A cask that changes on main after the branch was cut is not the branch's change.
 git_quiet switch main
-echo "# changed on main" >>"${work}/repo/Casks/e.rb"
+echo "# changed on main" >>"${repo}/Casks/e.rb"
 git_quiet add --all
 git_quiet commit --message main-moves
 git_quiet switch casks
-check "changed and added casks print, deleted casks and other files do not" 'a
-c'
+check "changed and added casks print, deleted casks and other files do not" "${repo}" 'a
+c' main
+
+# A push to main: the range runs from the event's before commit to the pushed tip.
+git_quiet switch main
+before="$(git -C "${repo}" rev-parse HEAD)"
+echo "# first push commit" >>"${repo}/Casks/a.rb"
+git_quiet commit --all --message one
+echo 'cask "f" do end' >"${repo}/Casks/f.rb"
+git_quiet add --all
+git_quiet commit --message two
+check "a push range covers every commit in the push" "${repo}" 'a
+f' "${before}" HEAD
+check "an all-zero before commit treats every cask as changed" "${repo}" 'a
+b
+e
+f' 0000000000000000000000000000000000000000 HEAD
+check "an empty before commit treats every cask as changed" "${repo}" 'a
+b
+e
+f' '' HEAD
+check "an unknown before commit treats every cask as changed" "${repo}" 'a
+b
+e
+f' 1234567890abcdef1234567890abcdef12345678 HEAD
+
+# History with no common ancestor, built in another repository and fetched.
+mkdir -p "${work}/other"
+git -C "${work}/other" init --quiet --initial-branch=main
+echo "other" >"${work}/other/other.txt"
+git -C "${work}/other" add other.txt
+git -C "${work}/other" -c user.name=test -c user.email=test -c commit.gpgsign=false commit --quiet --message other
+git_quiet fetch "${work}/other" main:unrelated
+check "history with no common ancestor treats every cask as changed" "${repo}" 'a
+b
+e
+f' unrelated
+
+check "a missing default base treats every cask as changed" "${repo}" 'a
+b
+e
+f'
+
+# A cask moved into a subfolder keeps its token.
+git_quiet switch --create moved main
+mkdir -p "${repo}/Casks/e"
+git_quiet mv Casks/e.rb Casks/e/e.rb
+git_quiet commit --message move
+check "a cask moved into a subfolder prints its token" "${repo}" 'e' main
+
+# A shallow clone has the branch tips but no common history.
+git clone --quiet --depth 1 --no-single-branch "file://${repo}" "${work}/shallow" 2>/dev/null
+git -C "${work}/shallow" switch --quiet casks
+check "a shallow clone with no common history treats every cask as changed" "${work}/shallow" 'a
+c
+e' origin/main
 
 if [[ "${failures}" -gt 0 ]]
 then
