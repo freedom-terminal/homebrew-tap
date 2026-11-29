@@ -2,7 +2,12 @@
 # Fails when a file holds an em dash, an en dash, an emoji, or an email address
 # other than support@freedom-terminal.com, and prints each place it found. A
 # file that is missing or cannot be read also fails. With no arguments it
-# checks every file git tracks.
+# checks every file git tracks, from the repository root, whatever the
+# current folder.
+#
+# The symbol rule is stricter than the Unicode emoji properties on purpose:
+# every character in the symbol and dingbat blocks fails too, the check mark
+# included.
 #
 # The rule against naming AI tools is a review step, not part of this check,
 # because the check would have to list those names in the repository.
@@ -14,6 +19,7 @@ set -euo pipefail
 files=("$@")
 if [[ "${#files[@]}" -eq 0 ]]
 then
+  cd "$(git rev-parse --show-toplevel)"
   while IFS= read -r -d '' file
   do
     files+=("${file}")

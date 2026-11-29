@@ -51,6 +51,9 @@ check "plain hyphens pass" 0 "${work}/hyphens.md"
 printf 'Wait \xe2\x8c\x9a\n' >"${work}/watch.md"
 check "the watch emoji fails" 1 "${work}/watch.md"
 
+printf 'Done \xe2\x9c\x93\n' >"${work}/check-mark.md"
+check "a check mark fails, on purpose" 1 "${work}/check-mark.md"
+
 printf 'Use the \xe2\x8c\x98 key.\n' >"${work}/command-key.md"
 check "the Command key symbol passes" 0 "${work}/command-key.md"
 
@@ -69,6 +72,22 @@ then
   echo "PASS a relative file name like an option is scanned"
 else
   echo "FAIL a relative file name like an option is scanned: exit ${status}"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
+
+# With no arguments the check covers the whole repository, even from a subfolder.
+mkdir -p "${work}/repo/sub"
+git -C "${work}/repo" init --quiet
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/repo/README.md"
+printf 'Plain text.\n' >"${work}/repo/sub/ok.md"
+git -C "${work}/repo" add README.md sub/ok.md
+(cd "${work}/repo/sub" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+if [[ "${status}" -eq 1 ]] && grep -q "README.md:1:" "${work}/out"
+then
+  echo "PASS with no arguments, a run from a subfolder checks the whole repository"
+else
+  echo "FAIL with no arguments, a run from a subfolder checks the whole repository: exit ${status}"
   sed 's/^/    /' "${work}/out"
   failures=$((failures + 1))
 fi
