@@ -48,6 +48,31 @@ check "another contact address fails" 1 "${work}/other-email.md"
 printf 'Use a-b and 1-2 with plain hyphens.\n' >"${work}/hyphens.md"
 check "plain hyphens pass" 0 "${work}/hyphens.md"
 
+printf 'Wait \xe2\x8c\x9a\n' >"${work}/watch.md"
+check "the watch emoji fails" 1 "${work}/watch.md"
+
+printf 'Use the \xe2\x8c\x98 key.\n' >"${work}/command-key.md"
+check "the Command key symbol passes" 0 "${work}/command-key.md"
+
+check "a missing file fails" 1 "${work}/missing.md"
+
+printf 'Plain text.\n' >"${work}/unreadable.md"
+chmod 000 "${work}/unreadable.md"
+check "an unreadable file fails" 1 "${work}/unreadable.md"
+chmod 644 "${work}/unreadable.md"
+
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/--version"
+check "a file named like an option is scanned" 1 "${work}/--version"
+(cd "${work}" && "${script}" --version >"${work}/out" 2>&1) && status=0 || status="$?"
+if [[ "${status}" -eq 1 ]] && grep -q -- "--version:1:" "${work}/out"
+then
+  echo "PASS a relative file name like an option is scanned"
+else
+  echo "FAIL a relative file name like an option is scanned: exit ${status}"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
+
 if [[ "${failures}" -gt 0 ]]
 then
   echo "${failures} failed"

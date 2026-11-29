@@ -1,7 +1,11 @@
 #!/bin/bash
 # Fails when a file holds an em dash, an en dash, an emoji, or an email address
-# other than support@freedom-terminal.com, and prints each place it found.
-# With no arguments it checks every file git tracks.
+# other than support@freedom-terminal.com, and prints each place it found. A
+# file that is missing or cannot be read also fails. With no arguments it
+# checks every file git tracks.
+#
+# The rule against naming AI tools is a review step, not part of this check,
+# because the check would have to list those names in the repository.
 #
 # Usage: scripts/check-text.sh [file ...]
 
@@ -16,16 +20,35 @@ then
   done < <(git ls-files -z)
 fi
 
-# The character classes cover the em dash (U+2014), the en dash (U+2013), the
-# emoji blocks and the symbol and dingbat blocks that hold emoji.
-perl -CSD -ne '
-  BEGIN { $found = 0 }
-  sub report { print "$ARGV:$.: $_[0]\n"; $found = 1 }
-  report("em dash or en dash") if /[\x{2013}\x{2014}]/;
-  report("emoji") if /[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}]/;
-  while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
-    report("contact address $1") if $1 ne "support\@freedom-terminal.com";
-  }
-  close ARGV if eof;
-  END { exit $found }
-' "${files[@]}"
+status=0
+readable=()
+for file in "${files[@]}"
+do
+  if [[ -f "${file}" && -r "${file}" ]]
+  then
+    readable+=("${file}")
+  else
+    echo "${file}: cannot read this file"
+    status=1
+  fi
+done
+
+# The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
+# display as emoji by default, the emoji variation selector, and the emoji,
+# symbol and dingbat blocks. File names follow `--`, so none is read as an option.
+if [[ "${#readable[@]}" -gt 0 ]]
+then
+  perl -CSD -ne '
+    BEGIN { $found = 0 }
+    sub report { print "$ARGV:$.: $_[0]\n"; $found = 1 }
+    report("em dash or en dash") if /[\x{2013}\x{2014}]/;
+    report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
+    while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
+      report("contact address $1") if $1 ne "support\@freedom-terminal.com";
+    }
+    close ARGV if eof;
+    END { exit $found }
+  ' -- "${readable[@]}" || status=1
+fi
+
+exit "${status}"

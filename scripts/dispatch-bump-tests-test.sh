@@ -43,7 +43,7 @@ run_case() {
   local status=0
   : >"${log}"
 
-  GH_REPO="${repo}" STUB_LOG="${log}" PATH="${work}/bin:${PATH}" STUB_PULLS_PAGE1="${STUB_PULLS_PAGE1:-[]}" STUB_PULLS_PAGE2="${STUB_PULLS_PAGE2:-[]}" STUB_PULLS_FAIL="${STUB_PULLS_FAIL:-}" STUB_RUNS="${STUB_RUNS:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_DISPATCH_FAIL="${STUB_DISPATCH_FAIL:-}" STUB_MOVED="${STUB_MOVED:-}" "${script}" >"${output}" 2>&1 || status="$?"
+  GH_REPO="${repo}" STUB_LOG="${log}" PATH="${work}/bin:${PATH}" STUB_PULLS_PAGE1="${STUB_PULLS_PAGE1:-[]}" STUB_PULLS_PAGE2="${STUB_PULLS_PAGE2:-[]}" STUB_PULLS_FAIL="${STUB_PULLS_FAIL:-}" STUB_RUNS="${STUB_RUNS:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_DISPATCH_FAIL="${STUB_DISPATCH_FAIL:-}" STUB_MOVED="${STUB_MOVED:-}" STUB_HEAD_FAIL="${STUB_HEAD_FAIL:-}" "${script}" >"${output}" 2>&1 || status="$?"
 
   local problems=''
   if [[ "${status}" -ne "${expected_status}" ]]
@@ -107,6 +107,13 @@ STUB_PULLS_FAIL=1 run_case "a failed pull request listing fails the run" 1 ''
 
 STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_MOVED='1:ddd' \
   run_case "a head that moved during dispatch is logged" 0 'tests.yml bump-koegaki-1.13.13' "moved from aaa to ddd"
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:cancelled:1 aaa:completed:success:2' \
+  run_case "a run on the second page of runs counts" 0 ''
+
+STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 bump-gamendori-1.8 ccc)]" STUB_HEAD_FAIL='1' \
+  run_case "a failed head lookup after dispatch fails the run" 1 'tests.yml bump-koegaki-1.13.13
+tests.yml bump-gamendori-1.8' "Could not re-read"
 
 if [[ "${failures}" -gt 0 ]]
 then

@@ -6,10 +6,17 @@
 # workflow runs this after `brew bump`.
 #
 # A run counts when it is requested, queued, waiting, pending or in progress,
-# or when it completed with success or failure. A run waiting for approval
-# (action_required), or one that was cancelled, skipped or stale, does not.
+# or when it completed with success or failure. A completed failure counts on
+# purpose: it is a red check the reviewer sees and can rerun, even when it
+# failed before the audit. A run waiting for approval (action_required), or
+# one that was cancelled, skipped or stale, does not count.
+#
 # Pull requests whose branch is in a fork are skipped. A failure on one pull
 # request does not stop the others; the script exits non-zero at the end.
+#
+# A dispatch names a branch, because workflow_dispatch takes only a branch or
+# tag. If the branch moves while the run starts, the run tests the new head;
+# the script re-reads the head after the dispatch and warns when it moved.
 #
 # Needs `gh` and `jq` on PATH, GH_REPO set to owner/repo, and GH_TOKEN with
 # `actions: write` and `pull-requests: read`.
@@ -29,7 +36,8 @@ pull_requests="$(
       | "\(.number) \(.head.ref) \(.head.sha) \(.head.repo.full_name != .base.repo.full_name)"'
 )"
 
-counted='[.[] | select(
+# Counts, over every page of runs, the runs that reached or will reach the checks.
+counted='[.[].workflow_runs[] | select(
   (.status | IN("requested", "queued", "waiting", "pending", "in_progress"))
   or (.status == "completed" and (.conclusion | IN("success", "failure")))
 )] | length'
@@ -45,7 +53,7 @@ do
     continue
   fi
 
-  if ! runs="$(gh run list --workflow "${workflow}" --commit "${sha}" --limit 100 --json status,conclusion | jq "${counted}")"
+  if ! runs="$(gh api --paginate "repos/${repo}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=100" | jq -s "${counted}")"
   then
     echo "Could not list ${workflow} runs for #${number} (${branch}) at ${sha}" >&2
     failures=$((failures + 1))
@@ -66,8 +74,12 @@ do
     continue
   fi
 
-  # A dispatch names a branch, not a commit, so report a branch that moved.
-  head="$(gh api "repos/${repo}/pulls/${number}" | jq -r '.head.sha')" || head="unknown"
+  if ! head="$(gh api "repos/${repo}/pulls/${number}" | jq -er '.head.sha')"
+  then
+    echo "Could not re-read the head of #${number} (${branch}) after starting ${workflow}" >&2
+    failures=$((failures + 1))
+    continue
+  fi
   if [[ "${head}" != "${sha}" ]]
   then
     echo "::warning::#${number} (${branch}) moved from ${sha} to ${head} while ${workflow} started; that run tests ${head}"
