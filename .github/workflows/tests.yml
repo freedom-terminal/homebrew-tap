@@ -56,16 +56,22 @@ jobs:
         run: brew audit --cask --strict --online --except=livecheck_version,livecheck_https_availability --tap="$TAP_NAME"
 
       # On a push the range runs from the commit before the push to the pushed
-      # tip; otherwise from where this branch left the default branch. When the
+      # tip; on a pull request, from where it left its base branch (a stacked
+      # pull request has another pull request's branch as its base); otherwise
+      # from where this branch left the default branch. When the
       # range cannot be worked out, every cask counts as changed.
       - name: Find the casks this change adds or modifies
         id: changed
         env:
+          BASE: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "push" ]]
           then
             changed="$(scripts/changed-casks.sh --push "${BEFORE:-}" HEAD)"
+          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]
+          then
+            changed="$(scripts/changed-casks.sh "${BASE:-}" HEAD)"
           else
             changed="$(scripts/changed-casks.sh)"
           fi

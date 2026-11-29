@@ -65,6 +65,8 @@ git_quiet commit --message main-moves
 git_quiet switch casks
 check "changed and added casks print, deleted casks and other files do not" "${repo}" 'a
 c' main
+check "a run from the Casks folder prints the same tokens" "${repo}/Casks" 'a
+c' main
 
 # A push to main: the range runs from the event's before commit to the pushed tip.
 git_quiet switch main
