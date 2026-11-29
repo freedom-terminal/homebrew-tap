@@ -47,6 +47,15 @@ jobs:
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
         run: brew bump --casks --no-fork --open-pr --tap="$TAP_NAME"
 
+      # brew bump exits 0 when a feed gives no version, for example a
+      # maintenance page, so check livecheck's own results and fail loudly.
+      - name: Fail when a feed gives no version
+        if: ${{ !cancelled() }}
+        env:
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: |
+          { brew livecheck --cask --json --tap="$TAP_NAME" || true; } | scripts/check-livecheck.sh
+
   # A separate job, so the script that starts the tests holds no write access
   # to the repository contents or to pull requests.
   start-tests:

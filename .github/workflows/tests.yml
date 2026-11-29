@@ -109,3 +109,4 @@ jobs:
           scripts/dispatch-bump-tests-test.sh
           scripts/changed-casks-test.sh
           scripts/check-text-test.sh
+          scripts/check-livecheck-test.sh
