@@ -75,19 +75,30 @@ echo 'cask "f" do end' >"${repo}/Casks/f.rb"
 git_quiet add --all
 git_quiet commit --message two
 check "a push range covers every commit in the push" "${repo}" 'a
-f' "${before}" HEAD
+f' --push "${before}" HEAD
 check "an all-zero before commit treats every cask as changed" "${repo}" 'a
 b
 e
-f' 0000000000000000000000000000000000000000 HEAD
+f' --push 0000000000000000000000000000000000000000 HEAD
 check "an empty before commit treats every cask as changed" "${repo}" 'a
 b
 e
-f' '' HEAD
+f' --push '' HEAD
 check "an unknown before commit treats every cask as changed" "${repo}" 'a
 b
 e
-f' 1234567890abcdef1234567890abcdef12345678 HEAD
+f' --push 1234567890abcdef1234567890abcdef12345678 HEAD
+
+# A push that rolls main back to an ancestor, or a force push onto other
+# history: the before commit is not an ancestor of the pushed tip.
+newer="$(git -C "${repo}" rev-parse HEAD)"
+check "a rollback push treats every cask as changed" "${repo}" 'a
+b
+e' --push "${newer}" "${before}"
+check "a force push onto other history treats every cask as changed" "${repo}" 'a
+b
+e
+f' --push casks HEAD
 
 # History with no common ancestor, built in another repository and fetched.
 mkdir -p "${work}/other"

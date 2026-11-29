@@ -65,7 +65,7 @@ jobs:
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "push" ]]
           then
-            changed="$(scripts/changed-casks.sh "${BEFORE:-}" HEAD)"
+            changed="$(scripts/changed-casks.sh --push "${BEFORE:-}" HEAD)"
           else
             changed="$(scripts/changed-casks.sh)"
           fi
