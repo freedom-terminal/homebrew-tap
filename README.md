@@ -42,7 +42,7 @@ The tap follows each app's release feed. Once a day an automated check compares 
 
 ## If the App Store build is already installed
 
-Gamendori is also sold on the Mac App Store, and that build has the same app name. When `/Applications/Gamendori.app` is the App Store build, a plain `brew install --cask` stops because an app is already there. With `--adopt`, which `brew bundle` uses, Homebrew keeps the App Store build and only records the cask as installed; it does not replace the app. Nothing is lost: `brew uninstall --cask gamendori` then stops at the App Store receipt and leaves the app in place. To use the direct-download build, delete the App Store build first, then install the cask.
+Gamendori is also sold on the Mac App Store, and that build has the same app name. When `/Applications/Gamendori.app` is the App Store build, a plain `brew install --cask` stops because an app is already there. With `--adopt`, which `brew bundle` uses, Homebrew keeps the App Store build and only records the cask as installed; it does not replace the app. Nothing is lost: `brew uninstall --cask gamendori` then stops at the App Store receipt and leaves the app in place. To use the direct-download build when Homebrew has no record of the cask yet, delete the App Store build first, then install the cask. When Homebrew already recorded the cask over the App Store build, move that app out of the Applications folder, then run `brew reinstall --cask freedom-terminal/tap/gamendori`; a plain install does nothing there, because Homebrew sees the cask as installed.
 
 ## Uninstall
 
