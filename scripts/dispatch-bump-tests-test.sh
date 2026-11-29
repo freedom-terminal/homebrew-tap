@@ -71,47 +71,55 @@ run_case() {
   fi
 }
 
+# The open pull requests the cases use, built once.
+koegaki="$(pr 1 bump-koegaki-1.13.13 aaa)"
+gamendori="$(pr 2 bump-gamendori-1.8 ccc)"
+readme_1="$(pr 1 fix-readme bbb)"
+readme_2="$(pr 2 fix-readme bbb)"
+other_author="$(pr 3 bump-gamendori-1.8 ccc someone)"
+fork_koegaki="$(pr 1 bump-koegaki-1.13.13 aaa 'github-actions[bot]' someone/homebrew-tap)"
+
 STUB_PULLS_PAGE1='[]' run_case "no open pull requests" 0 ''
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:success' \
+STUB_PULLS_PAGE1="[${koegaki}]" STUB_RUNS='aaa:completed:success' \
   run_case "a run that passed counts" 0 ''
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:failure' \
+STUB_PULLS_PAGE1="[${koegaki}]" STUB_RUNS='aaa:completed:failure' \
   run_case "a run that failed counts" 0 ''
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:in_progress: aaa:queued:' \
+STUB_PULLS_PAGE1="[${koegaki}]" STUB_RUNS='aaa:in_progress: aaa:queued:' \
   run_case "a queued or running run counts" 0 ''
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:action_required' \
+STUB_PULLS_PAGE1="[${koegaki}]" STUB_RUNS='aaa:completed:action_required' \
   run_case "a run waiting for approval does not count" 0 'tests.yml bump-koegaki-1.13.13'
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:cancelled aaa:completed:skipped aaa:completed:stale' \
+STUB_PULLS_PAGE1="[${koegaki}]" STUB_RUNS='aaa:completed:cancelled aaa:completed:skipped aaa:completed:stale' \
   run_case "cancelled, skipped and stale runs do not count" 0 'tests.yml bump-koegaki-1.13.13'
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 fix-readme bbb),$(pr 3 bump-gamendori-1.8 ccc someone)]" \
+STUB_PULLS_PAGE1="[${koegaki},${readme_2},${other_author}]" \
   run_case "only bump branches from the bump workflow start" 0 'tests.yml bump-koegaki-1.13.13'
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa github-actions[bot] someone/homebrew-tap)]" \
+STUB_PULLS_PAGE1="[${fork_koegaki}]" \
   run_case "a pull request from a fork is skipped" 0 '' "fork"
 
-STUB_PULLS_PAGE1="[$(pr 1 fix-readme bbb)]" STUB_PULLS_PAGE2="[$(pr 2 bump-gamendori-1.8 ccc)]" \
+STUB_PULLS_PAGE1="[${readme_1}]" STUB_PULLS_PAGE2="[${gamendori}]" \
   run_case "a bump pull request on the second page starts" 0 'tests.yml bump-gamendori-1.8'
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 bump-gamendori-1.8 ccc)]" STUB_RUNS_FAIL='aaa' \
+STUB_PULLS_PAGE1="[${koegaki},${gamendori}]" STUB_RUNS_FAIL='aaa' \
   run_case "a failed run listing does not stop the others" 1 'tests.yml bump-gamendori-1.8'
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 bump-gamendori-1.8 ccc)]" STUB_DISPATCH_FAIL='bump-koegaki-1.13.13' \
+STUB_PULLS_PAGE1="[${koegaki},${gamendori}]" STUB_DISPATCH_FAIL='bump-koegaki-1.13.13' \
   run_case "a failed dispatch does not stop the others" 1 'tests.yml bump-gamendori-1.8'
 
 STUB_PULLS_FAIL=1 run_case "a failed pull request listing fails the run" 1 ''
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_MOVED='1:ddd' \
+STUB_PULLS_PAGE1="[${koegaki}]" STUB_MOVED='1:ddd' \
   run_case "a head that moved during dispatch is logged" 0 'tests.yml bump-koegaki-1.13.13' "moved from aaa to ddd"
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa)]" STUB_RUNS='aaa:completed:cancelled:1 aaa:completed:success:2' \
+STUB_PULLS_PAGE1="[${koegaki}]" STUB_RUNS='aaa:completed:cancelled:1 aaa:completed:success:2' \
   run_case "a run on the second page of runs counts" 0 ''
 
-STUB_PULLS_PAGE1="[$(pr 1 bump-koegaki-1.13.13 aaa),$(pr 2 bump-gamendori-1.8 ccc)]" STUB_HEAD_FAIL='1' \
+STUB_PULLS_PAGE1="[${koegaki},${gamendori}]" STUB_HEAD_FAIL='1' \
   run_case "a failed head lookup after dispatch fails the run" 1 'tests.yml bump-koegaki-1.13.13
 tests.yml bump-gamendori-1.8' "Could not re-read"
 

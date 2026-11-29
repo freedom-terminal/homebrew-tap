@@ -14,10 +14,6 @@
 
 set -euo pipefail
 
-contains() {
-  [[ " $1 " == *" $2 "* ]]
-}
-
 # Prints one page of workflow runs for a head commit as the REST API does.
 runs_page() {
   local commit="$1"
@@ -46,7 +42,7 @@ case "$1" in
     then
       commit="${path##*head_sha=}"
       commit="${commit%%&*}"
-      contains "${STUB_RUNS_FAIL:-}" "${commit}" && exit 1
+      [[ " ${STUB_RUNS_FAIL:-} " == *" ${commit} "* ]] && exit 1
       runs_page "${commit}" 1
       [[ -n "${paginate}" ]] && runs_page "${commit}" 2
       exit 0
@@ -59,7 +55,7 @@ case "$1" in
       exit 0
     fi
     number="${path##*/}"
-    contains "${STUB_HEAD_FAIL:-}" "${number}" && exit 1
+    [[ " ${STUB_HEAD_FAIL:-} " == *" ${number} "* ]] && exit 1
     for moved in ${STUB_MOVED:-}
     do
       if [[ "${moved%%:*}" == "${number}" ]]
@@ -72,8 +68,8 @@ case "$1" in
       jq -c --argjson n "${number}" '.[] | select(.number == $n) | {head: {sha: .head.sha}}'
     ;;
   workflow)
-    contains "${STUB_DISPATCH_FAIL:-}" "$5" && exit 1
-    echo "$3 $5" >>"${STUB_LOG}"
+    [[ " ${STUB_DISPATCH_FAIL:-} " == *" $5 "* ]] && exit 1
+    echo "$3 $5" >>"${STUB_LOG:?STUB_LOG must name the dispatch log}"
     ;;
   *)
     echo "unexpected gh call: $*" >&2

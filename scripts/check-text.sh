@@ -19,11 +19,16 @@ set -euo pipefail
 files=("$@")
 if [[ "${#files[@]}" -eq 0 ]]
 then
-  cd "$(git rev-parse --show-toplevel)"
+  root="$(git rev-parse --show-toplevel)"
+  cd "${root}"
+  # A file keeps the list, so a failed git ls-files stops the script.
+  list="$(mktemp)"
+  trap 'rm -f "${list}"' EXIT
+  git ls-files -z >"${list}"
   while IFS= read -r -d '' file
   do
     files+=("${file}")
-  done < <(git ls-files -z)
+  done <"${list}"
 fi
 
 status=0

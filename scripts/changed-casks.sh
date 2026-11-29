@@ -20,7 +20,8 @@
 set -euo pipefail
 
 # Paths below are relative to the repository root, whatever the current folder.
-cd "$(git rev-parse --show-toplevel)"
+root="$(git rev-parse --show-toplevel)"
+cd "${root}"
 
 push=''
 if [[ "${1-}" == "--push" ]]
