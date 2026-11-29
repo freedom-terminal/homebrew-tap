@@ -46,7 +46,7 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 10. An `uninstall_preflight_steps` guard stops the uninstall, with a message, when the app at the target path has an App Store receipt (`Contents/_MASReceipt`) or a bundle id other than the cask's. It always runs, with the literal path as an argument, because Homebrew treats a path that holds `[`, `*`, `?` or `{` as a pattern in `if_path_exists`, and an app folder with such a name would skip a guarded check. The guard reads the receipt and the bundle id; it cannot tell who installed a copy. When it stops an uninstall, the app stays, and Homebrew may drop its trust record for that cask; that is Homebrew's own behavior. Homebrew 7 deprecates the older `uninstall_preflight` block, and its style check requires the steps form.
 11. Every cask has a row in the cask rules test's table of apps, every row has a cask, and every install command in the README names a cask.
 
-11. The daily bump run is its own retry. A short outage of a feed or of the GitHub API during one run can end green with no pull request; the next daily run opens it. A release may reach the tap one day late. No extra retry logic.
+12. The daily bump run is its own retry. A short outage of a feed or of the GitHub API during one run can end green with no pull request; the next daily run opens it. A release may reach the tap one day late. No extra retry logic.
 
 ## Rules for all text in the repository
 
