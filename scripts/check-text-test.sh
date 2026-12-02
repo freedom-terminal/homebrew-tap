@@ -473,12 +473,13 @@ check_git_failure()
 }
 
 check_git_failure "a failed root lookup stops the check" root "${work}/clean" '' 42
-# A root lookup that succeeds but prints nothing stops the check before any
-# file is read: exit 1, nothing on standard output, and one line on standard
+# A root lookup that succeeds but prints nothing stops the check with no
+# finding printed: exit 1, nothing on standard output, and one line on standard
 # error. Every file a scan could reach breaks a rule, the README.md at the root
-# and the file in the subfolder the check runs from, so a check that read any
-# file before it stopped would print a finding. The two streams are kept apart
-# and labeled, so each is compared whole.
+# and the file in the subfolder the check runs from, so a check that reported
+# any file before it stopped would print a finding. The test sees output only,
+# so it cannot tell a check that read a file and kept quiet from one that read
+# none. The two streams are kept apart and labeled, so each is compared whole.
 mkdir -p "${work}/empty-root/sub"
 git -C "${work}/empty-root" init --quiet
 printf 'One idea \342\200\224 another idea.\n' >"${work}/empty-root/README.md"
@@ -493,7 +494,7 @@ status=0
   cat "${work}/stderr"
 } >"${work}/out"
 expect_output "standard output:" "standard error:" "check-text: git printed no repository root"
-verdict "an empty root stops the check before any file is read" 1 "${status}"
+verdict "an empty root stops the check with no finding printed" 1 "${status}"
 check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files "${work}/clean" 'README.md' 42
 # git lists nothing, then fails: nothing is scanned, though tracked files
 # break a rule, and the run exits with git's status.

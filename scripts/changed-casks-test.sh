@@ -188,7 +188,9 @@ fi
 # A root lookup that succeeds but prints nothing stops the script with exit 1,
 # nothing on standard output and one line on standard error. It runs from the
 # repository root, on a branch that moves cask e from main, so a script that
-# compared anything before it stopped would print e.
+# printed a comparison before it stopped would print e. The test sees output
+# only, so it cannot tell a script that compared and kept quiet from one that
+# never compared.
 status=0
 (cd "${repo}" && STUB_GIT_FAIL=empty-root STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>"${work}/err" || status="$?"
 printf 'changed-casks: git printed no repository root\n' >"${work}/expected"
