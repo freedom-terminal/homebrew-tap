@@ -92,6 +92,71 @@ else
   failures=$((failures + 1))
 fi
 
+# A failure of git itself must stop the check. In a clean repository, with a
+# stub git first on PATH, git is the only thing that can fail.
+mkdir -p "${work}/clean" "${work}/bin"
+git -C "${work}/clean" init --quiet
+printf 'Plain text.\n' >"${work}/clean/README.md"
+git -C "${work}/clean" add README.md
+cp "${script%/*}/git-stub.sh" "${work}/bin/git"
+chmod +x "${work}/bin/git"
+real_git="$(command -v git)"
+
+# Runs the check with no arguments in the clean repository, with the stub git
+# failing as named, and expects the run to fail.
+check_git_failure() {
+  local name="$1"
+  local failure="$2"
+  local status=0
+  (cd "${work}/clean" && STUB_GIT_FAIL="${failure}" STUB_GIT_ROOT="${work}/clean" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/out" 2>&1 || status="$?"
+  if [[ "${status}" -ne 0 ]]
+  then
+    echo "PASS ${name}"
+  else
+    echo "FAIL ${name}: exit 0"
+    sed 's/^/    /' "${work}/out"
+    failures=$((failures + 1))
+  fi
+}
+
+check_git_failure "a failed root lookup stops the check" root
+check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files
+
+# The check makes no temporary file: with TMPDIR where no file can be made, it
+# still scans, passes a clean tree and fails a broken one.
+unusable="${work}/no-such-folder/tmp"
+(cd "${work}/clean" && TMPDIR="${unusable}" "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+if [[ "${status}" -eq 0 ]]
+then
+  echo "PASS with TMPDIR unusable, a clean tree passes"
+else
+  echo "FAIL with TMPDIR unusable, a clean tree passes: exit ${status}"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
+(cd "${work}/repo" && TMPDIR="${unusable}" "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+if [[ "${status}" -eq 1 ]] && grep -q "README.md:1:" "${work}/out"
+then
+  echo "PASS with TMPDIR unusable, a broken tree still fails"
+else
+  echo "FAIL with TMPDIR unusable, a broken tree still fails: exit ${status}"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
+# macOS mktemp ignores an unusable TMPDIR, so also make every mktemp fail.
+mkdir -p "${work}/no-mktemp"
+printf '#!/bin/sh\nexit 1\n' >"${work}/no-mktemp/mktemp"
+chmod +x "${work}/no-mktemp/mktemp"
+(cd "${work}/clean" && PATH="${work}/no-mktemp:${PATH}" "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+if [[ "${status}" -eq 0 ]]
+then
+  echo "PASS with every mktemp failing, a clean tree passes"
+else
+  echo "FAIL with every mktemp failing, a clean tree passes: exit ${status}"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
+
 if [[ "${failures}" -gt 0 ]]
 then
   echo "${failures} failed"

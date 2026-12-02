@@ -16,50 +16,60 @@
 
 set -euo pipefail
 
-files=("$@")
-if [[ "${#files[@]}" -eq 0 ]]
+# Checks the named files and returns 1 when one breaks a rule or cannot be read.
+check_files() {
+  local status=0
+  local readable=()
+  local file
+  for file in "$@"
+  do
+    if [[ -f "${file}" && -r "${file}" ]]
+    then
+      readable+=("${file}")
+    else
+      echo "${file}: cannot read this file"
+      status=1
+    fi
+  done
+
+  # The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
+  # display as emoji by default, the emoji variation selector, and the emoji,
+  # symbol and dingbat blocks. File names follow `--`, so none is read as an option.
+  if [[ "${#readable[@]}" -gt 0 ]]
+  then
+    perl -CSD -ne '
+      BEGIN { $found = 0 }
+      sub report { print "$ARGV:$.: $_[0]\n"; $found = 1 }
+      report("em dash or en dash") if /[\x{2013}\x{2014}]/;
+      report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
+      while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
+        report("contact address $1") if $1 ne "support\@freedom-terminal.com";
+      }
+      close ARGV if eof;
+      END { exit $found }
+    ' -- "${readable[@]}" || status=1
+  fi
+
+  return "${status}"
+}
+
+if [[ "$#" -gt 0 ]]
 then
-  root="$(git rev-parse --show-toplevel)"
-  cd "${root}"
-  # A file keeps the list, so a failed git ls-files stops the script.
-  list="$(mktemp)"
-  trap 'rm -f "${list}"' EXIT
-  git ls-files -z >"${list}"
+  check_files "$@"
+  exit 0
+fi
+
+root="$(git rev-parse --show-toplevel)"
+cd "${root}"
+
+# The tracked files go straight from git into the check, with no temporary
+# file. Under pipefail the run fails when git ls-files fails, even after it
+# printed part of the list.
+git ls-files -z | {
+  files=()
   while IFS= read -r -d '' file
   do
     files+=("${file}")
-  done <"${list}"
-fi
-
-status=0
-readable=()
-for file in "${files[@]}"
-do
-  if [[ -f "${file}" && -r "${file}" ]]
-  then
-    readable+=("${file}")
-  else
-    echo "${file}: cannot read this file"
-    status=1
-  fi
-done
-
-# The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
-# display as emoji by default, the emoji variation selector, and the emoji,
-# symbol and dingbat blocks. File names follow `--`, so none is read as an option.
-if [[ "${#readable[@]}" -gt 0 ]]
-then
-  perl -CSD -ne '
-    BEGIN { $found = 0 }
-    sub report { print "$ARGV:$.: $_[0]\n"; $found = 1 }
-    report("em dash or en dash") if /[\x{2013}\x{2014}]/;
-    report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
-    while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
-      report("contact address $1") if $1 ne "support\@freedom-terminal.com";
-    }
-    close ARGV if eof;
-    END { exit $found }
-  ' -- "${readable[@]}" || status=1
-fi
-
-exit "${status}"
+  done
+  check_files ${files[@]+"${files[@]}"}
+}

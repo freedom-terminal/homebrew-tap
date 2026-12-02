@@ -133,6 +133,22 @@ check "a shallow clone with no common history treats every cask as changed" "${w
 c
 e' origin/main
 
+# A failed root lookup must stop the script, even when git printed a usable path.
+mkdir -p "${work}/bin"
+cp "${script%/*}/git-stub.sh" "${work}/bin/git"
+chmod +x "${work}/bin/git"
+real_git="$(command -v git)"
+status=0
+(cd "${repo}" && STUB_GIT_FAIL=root STUB_GIT_ROOT="${repo}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>&1 || status="$?"
+if [[ "${status}" -ne 0 ]]
+then
+  echo "PASS a failed root lookup stops the script"
+else
+  echo "FAIL a failed root lookup stops the script: exit 0"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
+
 if [[ "${failures}" -gt 0 ]]
 then
   echo "${failures} failed"
