@@ -5,6 +5,8 @@
 # Usage: scripts/changed-casks-test.sh
 
 set -euo pipefail
+# No stub setting may come from the caller: each case names the ones it uses.
+unset "${!STUB_@}"
 
 script="$(cd "$(dirname "$0")" && pwd)/changed-casks.sh"
 work="$(mktemp -d)"
@@ -136,13 +138,13 @@ c
 e' origin/main
 
 # A failed root lookup must stop the script, even when git printed a usable path,
-# with exit 42, the stub's own status, so a fixture error cannot pass.
+# with exit 42, the status this case gives the stub, so a fixture error cannot pass.
 mkdir -p "${work}/bin"
 cp "${script%/*}/git-stub.sh" "${work}/bin/git"
 chmod +x "${work}/bin/git"
 real_git="$(command -v git)"
 status=0
-(cd "${repo}" && STUB_GIT_FAIL=root STUB_GIT_ROOT="${repo}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>&1 || status="$?"
+(cd "${repo}" && STUB_GIT_FAIL=root STUB_GIT_STATUS=42 STUB_GIT_ROOT="${repo}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>&1 || status="$?"
 if [[ "${status}" -eq 42 ]]
 then
   echo "PASS a failed root lookup stops the script with git's status"

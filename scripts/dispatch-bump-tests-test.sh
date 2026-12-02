@@ -6,6 +6,8 @@
 # Usage: scripts/dispatch-bump-tests-test.sh
 
 set -euo pipefail
+# No stub setting may come from the caller: each case names the ones it uses.
+unset "${!STUB_@}"
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
 script="${scripts}/dispatch-bump-tests.sh"
