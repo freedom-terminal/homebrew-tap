@@ -28,7 +28,8 @@ expect_output()
 }
 
 # Passes the case when the run exited with the expected status and printed
-# exactly the expected output.
+# exactly the expected output. The outputs of a failed case are shown byte for
+# byte (LC_ALL=C), so bytes that are not UTF-8 cannot stop sed and the run.
 verdict()
 {
   local name="$1"
@@ -40,9 +41,11 @@ verdict()
   else
     echo "FAIL ${name}: exit ${status}, expected ${expected_status}"
     echo "  expected output:"
-    sed 's/^/    /' "${work}/expected"
+    LC_ALL=C sed 's/^/    /' "${work}/expected"
+    echo
     echo "  output:"
-    sed 's/^/    /' "${work}/out"
+    LC_ALL=C sed 's/^/    /' "${work}/out"
+    echo
     failures=$((failures + 1))
   fi
 }
@@ -130,16 +133,24 @@ check "a sequence cut off before the final newline is not valid UTF-8" 1 "${work
 printf 'Plain text.\nCut \342\200' >"${work}/cut-end.md"
 check "a sequence cut off at the very end of the file is not valid UTF-8" 1 "${work}/cut-end.md" "${work}/cut-end.md:2: not valid UTF-8"
 
-# A file longer than one read of 64 KiB: 4096 clean lines of 17 bytes, then a
-# rule break on line 4097.
+# A file longer than one read of 64 KiB. Line 1 (15 bytes) breaks a rule
+# inside the first read, lines 2 to 3855 are 3854 clean lines of 17 bytes, and
+# line 3856 starts at byte 65,533 with "A " and a two-byte letter whose bytes
+# are 65,535 and 65,536, so the first read ends inside that letter, and the
+# line breaks a rule after it.
+printf 'Begin \342\200\224 end.\n' >"${work}/long.md"
 i=0
-while [[ "${i}" -lt 4096 ]]
+while [[ "${i}" -lt 3854 ]]
 do
   printf 'Plain text here.\n'
   i=$((i + 1))
-done >"${work}/long.md"
-printf 'One idea \342\200\224 another idea.\n' >>"${work}/long.md"
-check "a file longer than one read is checked to its end" 1 "${work}/long.md" "${work}/long.md:4097: em dash or en dash"
+done >>"${work}/long.md"
+printf 'A \303\251t\303\251, one idea \342\200\224 another.\n' >>"${work}/long.md"
+status=0
+dd if="${work}/long.md" of="${work}/out" bs=1 skip=65535 count=2 2>/dev/null || status="$?"
+printf '\303\251' >"${work}/expected"
+verdict "the long file has a two-byte letter across the end of the first read" 0 "${status}"
+check "a file longer than one read is checked to its end" 1 "${work}/long.md" "${work}/long.md:1: em dash or en dash" "${work}/long.md:3856: em dash or en dash"
 
 # Only a line feed ends a line: a carriage return alone does not, and a carriage
 # return and line feed end one line, not two.
@@ -215,14 +226,20 @@ expect_output "${work}/em-dash.md: cannot read this file"
 verdict "an error reported by close fails the check" 1 "${status}"
 # A later read that fails while close still succeeds: this module lets the
 # first read through, makes the second return undef, as a read that fails part
-# way would, and leaves close alone. The file is longer than one read.
+# way would, and leaves close alone. It counts read and sysread together, so
+# the case follows the failure whichever of the two the check calls. The file
+# is longer than one read and breaks a rule on line 1, inside the first read,
+# so a check that also scanned what it read before the failure would print it.
 cat >"${work}/lib/FailSecondRead.pm" <<'PERL'
 package FailSecondRead;
 my $calls = 0;
 *CORE::GLOBAL::read = sub (*\$$;$) {
-  $calls++;
-  return undef if $calls > 1;
-  return CORE::read($_[0], ${$_[1]}, $_[2], $_[3]);
+  return undef if ++$calls > 1;
+  return CORE::read($_[0], ${$_[1]}, $_[2], $_[3] // 0);
+};
+*CORE::GLOBAL::sysread = sub (*\$$;$) {
+  return undef if ++$calls > 1;
+  return CORE::sysread($_[0], ${$_[1]}, $_[2], $_[3] // 0);
 };
 1;
 PERL
