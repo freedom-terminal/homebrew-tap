@@ -185,11 +185,12 @@ else
   failures=$((failures + 1))
 fi
 
-# A root lookup that succeeds but prints nothing stops the script with exit 1
-# and one line on standard error, run from the Casks folder, where a script
-# that went on from the current folder would compare the wrong paths.
+# A root lookup that succeeds but prints nothing stops the script with exit 1,
+# nothing on standard output and one line on standard error. It runs from the
+# repository root, on a branch that moves cask e from main, so a script that
+# compared anything before it stopped would print e.
 status=0
-(cd "${repo}/Casks" && STUB_GIT_FAIL=empty-root STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>"${work}/err" || status="$?"
+(cd "${repo}" && STUB_GIT_FAIL=empty-root STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>"${work}/err" || status="$?"
 printf 'changed-casks: git printed no repository root\n' >"${work}/expected"
 if [[ "${status}" -eq 1 && ! -s "${work}/out" ]] && cmp -s "${work}/expected" "${work}/err"
 then

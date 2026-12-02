@@ -475,11 +475,17 @@ check_git_failure()
 check_git_failure "a failed root lookup stops the check" root "${work}/clean" '' 42
 # A root lookup that succeeds but prints nothing stops the check before any
 # file is read: exit 1, nothing on standard output, and one line on standard
-# error. Run from repo/sub, whose own file is clean, a check that went on from
-# the current folder would miss the rule break in README.md and pass. The two
-# streams are kept apart and labeled, so each is compared whole.
+# error. Every file a scan could reach breaks a rule, the README.md at the root
+# and the file in the subfolder the check runs from, so a check that read any
+# file before it stopped would print a finding. The two streams are kept apart
+# and labeled, so each is compared whole.
+mkdir -p "${work}/empty-root/sub"
+git -C "${work}/empty-root" init --quiet
+printf 'One idea \342\200\224 another idea.\n' >"${work}/empty-root/README.md"
+printf 'One idea \342\200\224 another idea.\n' >"${work}/empty-root/sub/note.md"
+git -C "${work}/empty-root" add README.md sub/note.md
 status=0
-(cd "${work}/repo/sub" && STUB_GIT_FAIL=empty-root STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/stdout" 2>"${work}/stderr" || status="$?"
+(cd "${work}/empty-root/sub" && STUB_GIT_FAIL=empty-root STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/stdout" 2>"${work}/stderr" || status="$?"
 {
   echo "standard output:"
   cat "${work}/stdout"
