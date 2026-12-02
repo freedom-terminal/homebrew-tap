@@ -20,7 +20,13 @@
 set -euo pipefail
 
 # Paths below are relative to the repository root, whatever the current folder.
-root="$(git rev-parse --show-toplevel)"
+# A folder name can end with a newline, which a command substitution would
+# strip along with the newline git ends the path with. The x after git's
+# output keeps every newline; then the x and git's one newline go. A git
+# failure still stops the script with git's status.
+root="$(git rev-parse --show-toplevel && echo x)"
+root="${root%x}"
+root="${root%$'\n'}"
 cd "${root}"
 
 push=''

@@ -150,6 +150,22 @@ check "a shallow clone with no common history treats every cask as changed" "${w
 c
 e' origin/main
 
+# A checkout whose folder name ends with a newline, beside a clone of its main
+# branch in the same name without it: the script compares in the checkout it
+# runs in, where the branch adds cask b.
+newline_root="${work}/newline-root/repo"$'\n'
+mkdir -p "${newline_root}/Casks"
+git -C "${newline_root}" init --quiet --initial-branch=main
+echo 'cask "a" do end' >"${newline_root}/Casks/a.rb"
+git -C "${newline_root}" add --all
+git -C "${newline_root}" -c user.name=test -c user.email=test -c commit.gpgsign=false commit --quiet --message base
+git clone --quiet "${newline_root}" "${work}/newline-root/repo"
+git -C "${newline_root}" switch --quiet --create change
+echo 'cask "b" do end' >"${newline_root}/Casks/b.rb"
+git -C "${newline_root}" add --all
+git -C "${newline_root}" -c user.name=test -c user.email=test -c commit.gpgsign=false commit --quiet --message change
+check "a checkout whose folder name ends with a newline is the one compared" "${newline_root}" 'b' main
+
 # A failed root lookup must stop the script, even when git printed a usable path,
 # with exit 44, the status this case gives the stub, and print nothing, so a
 # fixture error cannot pass. The text check test asks the stub for 42, so the

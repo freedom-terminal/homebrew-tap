@@ -84,12 +84,41 @@ check "a symbol emoji fails" 1 "${work}/symbol-emoji.md" "${work}/symbol-emoji.m
 printf 'Swap \xe2\x86\x94\xef\xb8\x8f sides.\n' >"${work}/variation.md"
 check "the emoji variation selector fails" 1 "${work}/variation.md" "${work}/variation.md:1: emoji"
 
+# A keycap, a digit with the combining enclosing keycap, is an emoji with or
+# without the variation selector between them.
+printf 'Press 1\357\270\217\342\203\243 now.\n' >"${work}/keycap-full.md"
+check "a keycap with the variation selector fails" 1 "${work}/keycap-full.md" "${work}/keycap-full.md:1: emoji"
+printf 'Press 1\342\203\243 now.\n' >"${work}/keycap-bare.md"
+check "a keycap without the variation selector fails" 1 "${work}/keycap-bare.md" "${work}/keycap-bare.md:1: emoji"
+
 # Two other addresses on one line, around the support address: each other one
 # is reported. The addresses are built here, so this file holds none.
 printf -v first '%s@%s.com' someone example
 printf -v second '%s@%s.org' another example
 printf 'Mail %s, support@freedom-terminal.com or %s.\n' "${first}" "${second}" >"${work}/other-email.md"
 check "every other contact address fails" 1 "${work}/other-email.md" "${work}/other-email.md:1: contact address ${first}" "${work}/other-email.md:1: contact address ${second}"
+
+# The local part of an address takes "!" and the other atext characters that
+# do not mark up text, so a mailbox that only ends in the support address is
+# another address.
+printf -v bang '%s!%s' sales support@freedom-terminal.com
+printf 'Mail %s today.\n' "${bang}" >"${work}/bang.md"
+check "an address that only ends in the support address fails" 1 "${work}/bang.md" "${work}/bang.md:1: contact address ${bang}"
+
+# Right after "(", "<", "mailto:", a path's "/", a quote, a code span, emphasis,
+# "=", "?", a brace, a table bar or text in a script without spaces, the
+# support address is still the support address: none of those joins it.
+printf 'Write (support@freedom-terminal.com) or <support@freedom-terminal.com>,\nmailto:support@freedom-terminal.com or https://freedom-terminal.com/help/support@freedom-terminal.com.\n' >"${work}/support-forms.md"
+printf '%s\n' "'support@freedom-terminal.com' or \`support@freedom-terminal.com\` or *support@freedom-terminal.com*" "email=support@freedom-terminal.com and mailto:?to=support@freedom-terminal.com" "{support@freedom-terminal.com} and |support@freedom-terminal.com|" >>"${work}/support-forms.md"
+cjk_before="$(printf '\346\227\245\346\234\254')"
+cjk_after="$(printf '\343\201\247\343\201\231')"
+printf '%s%s\n%s%s\n' "${cjk_before}" support@freedom-terminal.com support@freedom-terminal.com "${cjk_after}" >>"${work}/support-forms.md"
+check "the support address after punctuation, mailto:, a path or markup passes" 0 "${work}/support-forms.md"
+
+# An internationalized domain is an address too, and prints as written.
+idn_address="$(printf 'info@b\303\274cher.de')"
+printf 'Mail %s today.\n' "${idn_address}" >"${work}/idn.md"
+check "an address with an internationalized domain fails" 1 "${work}/idn.md" "${work}/idn.md:1: contact address ${idn_address}"
 
 printf 'Use a-b and 1-2 with plain hyphens.\n' >"${work}/hyphens.md"
 check "plain hyphens pass" 0 "${work}/hyphens.md"
@@ -170,11 +199,16 @@ PERL_UNICODE=SD "${script}" "${work}/${accented_name}" "${work}/latin1.md" >"${w
 expect_output "${work}/${accented_name}:1: em dash or en dash" "${work}/latin1.md:1: em dash or en dash" "${work}/latin1.md:2: not valid UTF-8"
 verdict "a PERL_UNICODE setting changes nothing" 1 "${status}"
 
+# File names given relative to their folder that start with "-" are files, not
+# Perl switches: "--version" and "-e", which would take the next argument as code.
 printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/--version"
-check "a file named like an option is scanned" 1 "${work}/--version" "${work}/--version:1: em dash or en dash"
 (cd "${work}" && "${script}" --version >"${work}/out" 2>&1) && status=0 || status="$?"
 expect_output "--version:1: em dash or en dash"
 verdict "a relative file name like an option is scanned" 1 "${status}"
+printf 'One idea \342\200\224 another idea.\n' >"${work}/-e"
+(cd "${work}" && "${script}" -e >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "-e:1: em dash or en dash"
+verdict "a relative file named -e is scanned, not run as code" 1 "${status}"
 
 # Every named file is checked, in the order named: a clean one prints nothing,
 # and a file that cannot be read does not stop the check of the files after it.
@@ -374,6 +408,21 @@ git -C "${work}/newline" add -- "${newline_name}" z.md
 expect_output "${newline_name}:1: em dash or en dash" "z.md:1: em dash or en dash"
 verdict "with no arguments, a tracked name that holds a newline is one file" 1 "${status}"
 
+# A checkout whose folder name ends with a newline, beside a clean checkout in
+# the same name without it: the check scans the checkout it runs in.
+mkdir -p "${work}/newline-root/repo"
+git -C "${work}/newline-root/repo" init --quiet
+printf 'Plain text.\n' >"${work}/newline-root/repo/a.md"
+git -C "${work}/newline-root/repo" add a.md
+newline_root="${work}/newline-root/repo"$'\n'
+mkdir -p "${newline_root}"
+git -C "${newline_root}" init --quiet
+printf 'One idea \342\200\224 another idea.\n' >"${newline_root}/z.md"
+git -C "${newline_root}" add z.md
+(cd "${newline_root}" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "z.md:1: em dash or en dash"
+verdict "with no arguments, a checkout whose folder name ends with a newline is the one checked" 1 "${status}"
+
 # A failure of git itself must stop the check. In a clean repository, with a
 # stub git first on PATH, git is the only thing that can fail.
 mkdir -p "${work}/clean" "${work}/bin"
@@ -390,6 +439,17 @@ status=0
 STUB_GIT_FAIL=root STUB_GIT_STATUS=42 STUB_GIT_ROOT="${work}/clean" STUB_GIT_REAL="${real_git}" "${work}/bin/git" rev-parse --show-toplevel >"${work}/out" 2>&1 || status="$?"
 expect_output "${work}/clean"
 verdict "the stub prints the root before a failed root lookup" 42 "${status}"
+
+# The stub answers only its two exact argument lists. Any other list goes to
+# the real git, even with a failure set, and answers as the real git does.
+status=0
+(cd "${work}/clean" && STUB_GIT_FAIL=root STUB_GIT_STATUS=42 STUB_GIT_ROOT=/wrong STUB_GIT_REAL="${real_git}" "${work}/bin/git" rev-parse --show-toplevel --is-inside-work-tree) >"${work}/out" 2>&1 || status="$?"
+(cd "${work}/clean" && "${real_git}" rev-parse --show-toplevel --is-inside-work-tree) >"${work}/expected" 2>&1
+verdict "the stub passes a longer rev-parse to the real git" 0 "${status}"
+status=0
+(cd "${work}/clean" && STUB_GIT_FAIL=ls-files STUB_GIT_STATUS=42 STUB_GIT_LIST=wrong.md STUB_GIT_ROOT="${work}/clean" STUB_GIT_REAL="${real_git}" "${work}/bin/git" ls-files -z --cached) >"${work}/out" 2>&1 || status="$?"
+(cd "${work}/clean" && "${real_git}" ls-files -z --cached) >"${work}/expected" 2>&1
+verdict "the stub passes a longer ls-files to the real git" 0 "${status}"
 
 # Runs the check with no arguments in a repository, with the stub git failing
 # as named after it lists the given paths (one per line), and expects the
@@ -423,6 +483,11 @@ z.md
 # A listed path that starts with a digit stays whole after the path before it.
 check_git_failure "a listed path that starts with a digit is scanned whole" ls-files "${work}/breaks" 'a.md
 1.md' 42 "a.md:1: em dash or en dash" "1.md:1: em dash or en dash"
+# While a merge is unresolved git lists a path once per stage: each listed path
+# is checked once, in the order first listed.
+check_git_failure "a path listed more than once is checked once" ls-files "${work}/breaks" 'y.md
+z.md
+y.md' 42 "y.md:1: em dash or en dash" "z.md:1: em dash or en dash"
 
 # The check makes no temporary file: with TMPDIR where no file can be made, it
 # still scans, passes a clean tree and fails a broken one.

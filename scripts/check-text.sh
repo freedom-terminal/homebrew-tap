@@ -3,16 +3,32 @@
 # other than support@freedom-terminal.com, and prints each place it found. A
 # file that is missing or cannot be read also fails. With no arguments it
 # checks every file git tracks, from the repository root, whatever the
-# current folder.
+# current folder; a path git lists more than once, as it does while a merge
+# is unresolved, is checked once.
 #
-# The check accepts UTF-8 text only, so a binary file added to the tap fails it
-# by design. A file whose bytes are not valid UTF-8 (RFC 3629) fails with one
-# line, "<file>:<line>: not valid UTF-8", at its first bad line, after any
-# findings on the lines before it, and the check goes on with the next file.
+# The check reads UTF-8 text only. A file whose bytes are not valid UTF-8
+# (RFC 3629) fails with one line, "<file>:<line>: not valid UTF-8", at its
+# first bad line, after any findings on the lines before it, and the check goes
+# on with the next file. That covers most binary files; a binary file whose
+# bytes happen to be valid UTF-8 passes.
 #
 # The symbol rule is stricter than the Unicode emoji properties on purpose:
 # every character in the symbol and dingbat blocks fails too, the check mark
-# included.
+# included, and so does the combining enclosing keycap, with or without the
+# emoji variation selector before it.
+#
+# An address is a local part, "@" and a domain. The local part takes letters,
+# digits, dots and the RFC 5322 atext characters ! # $ % & + - ^ _ ~, so a
+# mailbox that only ends in the support address, such as one with "!" before
+# it, is another address. The other atext characters, ' * / = ? ` { | }, are
+# read as separators, as ":", "(" and "<" are, because quotes, code spans,
+# emphasis, paths, URLs, key=value text, templates and tables put them right
+# before an address: a support address written after one is still the support
+# address. A quoted local part, such as "help desk" in quotes, is out of scope
+# by decision. The domain takes letters, marks and digits of any script, so an
+# internationalized domain is an address too, before a top-level domain in
+# ASCII letters; text in a script without spaces, right before or after the
+# support address, does not join it.
 #
 # The rule against naming AI tools is a review step, not part of this check,
 # because the check would have to list those names in the repository.
@@ -29,14 +45,16 @@ set -euo pipefail
 # reported in the same pass, so no file is skipped. File names follow `--`, so
 # none is read as an option.
 #
-# Each file is read whole, as bytes, with read, which returns undef when a read
-# fails after the open; that file is then reported as unreadable too. A line
-# read with <$fh> would not do: on a failed read it stops as at the end of the
-# file and clears the error, so close and eof report nothing. Each line is then
-# decoded with utf8::decode and refused if it holds an encoded surrogate or a
-# code point past U+10FFFF, so exactly RFC 3629 UTF-8 passes. -C0 keeps a
-# PERL_UNICODE setting from changing how files are read or how names print, so
-# a name prints as its own bytes.
+# Each file is read whole, as bytes, with read, whose documented result is
+# undef when a read fails after the open; that file is then reported as
+# unreadable too. A line read with <$fh> gives no such result: measured on
+# Perl 5.34, a failed read ends the loop as the end of the file does, after
+# which close succeeds and eof is true, and only $! still holds the error.
+#
+# Each line is decoded with utf8::decode and refused if it holds an encoded
+# surrogate or a code point past U+10FFFF, so exactly RFC 3629 UTF-8 passes.
+# -C0 keeps a PERL_UNICODE setting from changing how files are read or how
+# names print, so a name prints as its own bytes.
 #
 # Version notes, checked on Perl 5.34 (Unicode 13), the macOS system Perl:
 # utf8::decode refuses overlong forms and cut-off sequences there, which older
@@ -46,8 +64,10 @@ set -euo pipefail
 # check.
 #
 # The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
-# display as emoji by default, the emoji variation selector, and the emoji,
-# symbol and dingbat blocks.
+# display as emoji by default, the emoji variation selector, the combining
+# enclosing keycap U+20E3, and the emoji, symbol and dingbat blocks. In the
+# address pattern \$ is "$", so no Perl variable is read, and an address is
+# encoded back to UTF-8 before it prints. A name named twice is checked once.
 check_files()
 {
   if [[ "$#" -eq 0 ]]
@@ -58,6 +78,7 @@ check_files()
     $found = 0;
     sub report { print "$name:$line: $_[0]\n"; $found = 1 }
     for $name (@ARGV) {
+      next if $seen{$name}++;
       my $fh;
       my $text = "";
       my $got;
@@ -81,9 +102,12 @@ check_files()
           last;
         }
         report("em dash or en dash") if /[\x{2013}\x{2014}]/;
-        report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
-        while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
-          report("contact address $1") if $1 ne "support\@freedom-terminal.com";
+        report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{20E3}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
+        while (/([A-Za-z0-9!#\$%&+^_~.-]+@[\p{L}\p{M}\p{N}.-]+\.[A-Za-z]{2,})/g) {
+          my $address = $1;
+          next if $address eq "support\@freedom-terminal.com";
+          utf8::encode($address);
+          report("contact address $address");
         }
       }
     }
@@ -97,7 +121,13 @@ then
   exit 0
 fi
 
-root="$(git rev-parse --show-toplevel)"
+# A folder name can end with a newline, which a command substitution would
+# strip along with the newline git ends the path with. The x after git's
+# output keeps every newline; then the x and git's one newline go. A git
+# failure still stops the script with git's status.
+root="$(git rev-parse --show-toplevel && echo x)"
+root="${root%x}"
+root="${root%$'\n'}"
 cd "${root}"
 
 # The tracked files go straight from git into the check, with no temporary

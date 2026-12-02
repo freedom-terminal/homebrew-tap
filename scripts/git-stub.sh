@@ -10,12 +10,14 @@
 #                           newline prints nothing more
 #   STUB_GIT_STATUS         the status of the failure; a failure needs it
 #
-# Every other command goes to the real git named in STUB_GIT_REAL.
+# Only those two exact argument lists are answered here. Every other command,
+# those two with any further argument included, goes to the real git named in
+# STUB_GIT_REAL.
 
 set -euo pipefail
 
-case "${1-} ${2-}" in
-  "rev-parse --show-toplevel")
+case "$#:${1-}:${2-}" in
+  "2:rev-parse:--show-toplevel")
     printf '%s\n' "${STUB_GIT_ROOT:?STUB_GIT_ROOT must name the repository root}"
     if [[ "${STUB_GIT_FAIL-}" == "root" ]]
     then
@@ -23,7 +25,7 @@ case "${1-} ${2-}" in
     fi
     exit 0
     ;;
-  "ls-files -z")
+  "2:ls-files:-z")
     if [[ "${STUB_GIT_FAIL-}" == "ls-files" ]]
     then
       status="${STUB_GIT_STATUS:?STUB_GIT_STATUS must name the failure status}"
