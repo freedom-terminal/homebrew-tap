@@ -185,6 +185,22 @@ else
   failures=$((failures + 1))
 fi
 
+# A root lookup that succeeds but prints nothing stops the script with exit 1
+# and one line on standard error, run from the Casks folder, where a script
+# that went on from the current folder would compare the wrong paths.
+status=0
+(cd "${repo}/Casks" && STUB_GIT_FAIL=empty-root STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>"${work}/err" || status="$?"
+printf 'changed-casks: git printed no repository root\n' >"${work}/expected"
+if [[ "${status}" -eq 1 && ! -s "${work}/out" ]] && cmp -s "${work}/expected" "${work}/err"
+then
+  echo "PASS an empty root stops the script"
+else
+  echo "FAIL an empty root stops the script: exit ${status}, expected 1, no output and one line on standard error"
+  sed 's/^/    out: /' "${work}/out"
+  sed 's/^/    err: /' "${work}/err"
+  failures=$((failures + 1))
+fi
+
 if [[ "${failures}" -gt 0 ]]
 then
   echo "${failures} failed"

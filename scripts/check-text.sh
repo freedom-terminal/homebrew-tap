@@ -117,6 +117,12 @@ fi
 root="$(git rev-parse --show-toplevel && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
+# An empty root would leave cd in the current folder, so stop instead.
+if [[ -z "${root}" ]]
+then
+  echo "check-text: git printed no repository root" >&2
+  exit 1
+fi
 cd "${root}"
 
 # The tracked files go straight from git into the check, with no temporary

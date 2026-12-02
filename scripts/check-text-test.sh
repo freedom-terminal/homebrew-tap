@@ -471,6 +471,10 @@ check_git_failure()
 }
 
 check_git_failure "a failed root lookup stops the check" root "${work}/clean" '' 42
+# A root lookup that succeeds but prints nothing stops the check before any
+# file is read. Run from repo/sub, whose own file is clean, a check that went on
+# from the current folder would miss the rule break in README.md and pass.
+check_git_failure "an empty root stops the check before any file is read" empty-root "${work}/repo/sub" '' 1 "check-text: git printed no repository root"
 check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files "${work}/clean" 'README.md' 42
 # git lists nothing, then fails: nothing is scanned, though tracked files
 # break a rule, and the run exits with git's status.

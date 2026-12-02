@@ -3,6 +3,8 @@
 #
 #   STUB_GIT_ROOT           the path that `rev-parse --show-toplevel` prints
 #   STUB_GIT_FAIL=root      `rev-parse --show-toplevel` prints that path, then fails
+#   STUB_GIT_FAIL=empty-root  `rev-parse --show-toplevel` prints nothing and exits
+#                           0; it needs no STUB_GIT_ROOT
 #   STUB_GIT_FAIL=ls-files  `ls-files -z` prints each path in STUB_GIT_LIST with a
 #                           NUL after it, then fails
 #   STUB_GIT_LIST           the paths, one per line, as plain text with no escapes;
@@ -18,6 +20,10 @@ set -euo pipefail
 
 case "$#:${1-}:${2-}" in
   "2:rev-parse:--show-toplevel")
+    if [[ "${STUB_GIT_FAIL-}" == "empty-root" ]]
+    then
+      exit 0
+    fi
     printf '%s\n' "${STUB_GIT_ROOT:?STUB_GIT_ROOT must name the repository root}"
     if [[ "${STUB_GIT_FAIL-}" == "root" ]]
     then

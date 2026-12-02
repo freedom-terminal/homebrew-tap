@@ -27,6 +27,12 @@ set -euo pipefail
 root="$(git rev-parse --show-toplevel && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
+# An empty root would leave cd in the current folder, so stop instead.
+if [[ -z "${root}" ]]
+then
+  echo "changed-casks: git printed no repository root" >&2
+  exit 1
+fi
 cd "${root}"
 
 push=''
