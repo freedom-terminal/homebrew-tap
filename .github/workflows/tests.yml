@@ -1,0 +1,112 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  # The bump workflow starts this workflow on each bump pull request, because
+  # GitHub holds the pull_request run of a pull request opened with
+  # GITHUB_TOKEN until a person approves it.
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
+jobs:
+  casks:
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
+
+      - name: Cache Homebrew Bundler RubyGems
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.set-up-homebrew.outputs.gems-path }}
+          key: ${{ runner.os }}-rubygems-${{ steps.set-up-homebrew.outputs.gems-hash }}
+          restore-keys: ${{ runner.os }}-rubygems-
+
+      - name: Check text rules in every tracked file
+        run: scripts/check-text.sh
+
+      - name: Check style of casks, scripts and workflows
+        env:
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew style "$TAP_NAME"
+
+      - name: Load every cask on every system
+        env:
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew readall --os=all --arch=all "$TAP_NAME"
+
+      # A cask that is behind its feed fails the livecheck version audit. Two
+      # releases on the same day would then turn each other's bump pull request
+      # red, so the audit of every cask leaves that check out (the HTTPS check
+      # runs it too) and the next step runs it for the casks this change touches.
+      - name: Audit every cask
+        env:
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew audit --cask --strict --online --except=livecheck_version,livecheck_https_availability --tap="$TAP_NAME"
+
+      # On a push the range runs from the commit before the push to the pushed
+      # tip; on a pull request, from where it left its base branch (a stacked
+      # pull request has another pull request's branch as its base); otherwise
+      # from where this branch left the default branch. When the
+      # range cannot be worked out, every cask counts as changed.
+      - name: Find the casks this change adds or modifies
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]
+          then
+            changed="$(scripts/changed-casks.sh --push "${BEFORE:-}" HEAD)"
+          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]
+          then
+            changed="$(scripts/changed-casks.sh "${BASE:-}" HEAD)"
+          else
+            changed="$(scripts/changed-casks.sh)"
+          fi
+          echo "Changed casks: ${changed:-none}"
+          echo "casks=$(tr '\n' ',' <<<"${changed}" | sed 's/,$//')" >>"${GITHUB_OUTPUT}"
+
+      - name: Audit each changed cask against its feed
+        env:
+          CHANGED: ${{ steps.changed.outputs.casks }}
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: |
+          if [[ -z "${CHANGED}" ]]
+          then
+            echo "No cask changed, so no feed version audit is needed."
+            exit 0
+          fi
+          IFS=',' read -r -a tokens <<<"${CHANGED}"
+          casks=()
+          for token in "${tokens[@]}"
+          do
+            casks+=("${TAP_NAME}/${token}")
+          done
+          brew audit --cask --strict --online "${casks[@]}"
+
+      # The live enclosure check fails only for the changed casks; for the
+      # others a feed that is down, malformed or different is logged.
+      - name: Check the livecheck filter, exact uninstall and zap entries, the uninstall guard and enclosure URLs
+        env:
+          CHANGED: ${{ steps.changed.outputs.casks }}
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew ruby -- tests/cask_rules_test.rb "$TAP_NAME" --online --changed="$CHANGED"
+
+      - name: Test the scripts
+        run: |
+          scripts/dispatch-bump-tests-test.sh
+          scripts/changed-casks-test.sh
+          scripts/check-text-test.sh
+          scripts/check-livecheck-test.sh

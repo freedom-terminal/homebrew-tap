@@ -1,0 +1,78 @@
+# Freedom Terminal Homebrew tap
+
+Install Freedom Terminal Mac apps with [Homebrew](https://brew.sh).
+
+| App | Install command | Website |
+| --- | --- | --- |
+| Gamendori | `brew install --cask freedom-terminal/tap/gamendori` | [gamendori.com](https://gamendori.com) |
+| Koegaki | `brew install --cask freedom-terminal/tap/koegaki` | [koegaki.com](https://koegaki.com) |
+
+Each cask installs the same disk image that the app's own download page and in-app updater use. This tap stores no apps of its own.
+
+## Install
+
+Run the install command for the app you want, for example:
+
+```sh
+brew install --cask freedom-terminal/tap/koegaki
+```
+
+Homebrew adds this tap the first time you install from it.
+
+## One-time trust step
+
+Homebrew 7 loads casks only from taps you trust. When you install a cask by its full name, as above, Homebrew adds the tap, trusts that one cask for you and prints `Trusted cask freedom-terminal/tap/koegaki`. You need nothing else.
+
+To use short names such as `brew install --cask koegaki`, or to run `brew info` on a cask before you install it, add the tap and trust the cask once:
+
+```sh
+brew tap freedom-terminal/tap
+brew trust --cask freedom-terminal/tap/koegaki
+```
+
+Trusting one cask is enough for that cask. To trust every cask in this tap, now and in the future, run `brew trust freedom-terminal/tap` after `brew tap` instead.
+
+A Mac that still has the older `vishutdhar/gamendori` tap gets an ambiguity error for the short name `gamendori`, because both taps have that cask. Use the full name, `freedom-terminal/tap/gamendori`. Do not untap the older tap while Gamendori is installed from it: `brew untap` offers to uninstall the casks that came from that tap.
+
+## Updates
+
+Each app updates itself from inside the app, so you do not need Homebrew to get new versions. The casks say so (`auto_updates true`). `brew upgrade` replaces one of these apps only when the copy on your Mac is older than the cask; when the app has already updated itself, Homebrew leaves it alone.
+
+The tap follows each app's release feed. Once a day an automated check compares every cask with its feed, and when a cask is behind it opens a pull request with the new version and checksum. A person reviews and merges that pull request; nothing merges by itself. Early releases that an app offers only to Macs that opt in never reach the tap.
+
+## If the App Store build is already installed
+
+Gamendori is also sold on the Mac App Store, and that build has the same app name. When `/Applications/Gamendori.app` is the App Store build, a plain `brew install --cask` stops because an app is already there. With `--adopt`, which `brew bundle` uses, Homebrew keeps the App Store build and records the cask as installed; it does not replace the app. Homebrew also sets the permissions of that app and can ask for an administrator password to do so; without it the command fails and does not record Gamendori as installed. Nothing is lost: `brew uninstall --cask gamendori` then stops at the App Store receipt and leaves the app in place. To use the direct-download build when Homebrew has no record of the cask yet, delete the App Store build first, then install the cask. When Homebrew already recorded the cask over the App Store build, move that app out of the Applications folder, then run `brew reinstall --cask freedom-terminal/tap/gamendori`; a plain install does nothing there, because Homebrew sees the cask as installed.
+
+## Uninstall
+
+```sh
+brew uninstall --cask koegaki
+```
+
+This asks the app to quit before removing it. First, Homebrew checks the app in your Applications folder. If it has an App Store receipt, or a bundle id other than the one this cask installs, the uninstall stops with a message and the app stays where it is. The check reads the receipt and the bundle id; it cannot tell who installed a copy.
+
+When the check stops an uninstall, Homebrew may also drop its trust record for that cask. That is Homebrew's own behavior. To trust the cask again, run `brew trust --cask freedom-terminal/tap/koegaki` (or `gamendori`).
+
+To also remove the app's settings and history, add `--zap`:
+
+```sh
+brew uninstall --cask --zap koegaki
+```
+
+Koegaki keeps its speech models in `~/Library/Application Support/FluidAudio`. Other apps built on the same speech library can use that folder too, so `--zap` leaves it in place.
+
+## Support
+
+Email support@freedom-terminal.com.
+
+## For maintainers
+
+- `.github/workflows/tests.yml` runs on every pull request and on every push to `main`: a text rules check, `brew style`, `brew readall`, `brew audit --cask --strict --online` for every cask without the feed version check, the full audit for each cask the change touches (on a push, the casks changed since the commit before the push; on a pull request, since it left its base branch; when that range cannot be worked out, every cask), `tests/cask_rules_test.rb --online` and the script tests. The cask rules test fails if a livecheck block would pick an early-release item, a lower build or an incomplete item, if a cask's app or bundle id differs from the table in the test, if an uninstall or zap entry holds a glob character, could match an App Store build's `.appstore` path or names a shared folder, or if the uninstall guard lets Homebrew remove an app with an App Store receipt or another bundle id. For the casks a change touches it also fails when the cask URL differs from its appcast enclosure; for the other casks it logs that.
+- A release always raises the short version, because Homebrew compares short versions: a higher build with a lower short version gets no bump pull request. A release must never replace the bytes at a published download URL; a rebuild gets a new short version. If it happens anyway, open a pull request by hand with the new checksum.
+- `.github/workflows/bump.yml` runs daily and on demand. Its first job runs `brew bump`, which opens one pull request for each cask that is behind its feed, then fails if livecheck gave no version for any cask (`scripts/check-livecheck.sh`), because `brew bump` exits 0 when a feed gives no version. If a second release lands while a bump pull request is open, Homebrew keeps the old pull request and opens none for the new release: close the superseded pull request and run the Bump workflow by hand. A run that hits a short outage of a feed or of the GitHub API can end green without a pull request; the next daily run is the retry, so a release can reach the tap one day late. Homebrew opens no bump pull request for a version when any pull request in this repository, open or closed, already names that cask and version in its title: after closing a bump pull request without merging it, make that version's pull request by hand (edit `version` and `sha256` in the cask), and do not put a cask name and a version together in the title of any other pull request. GitHub turns off scheduled workflows in a public repository after 60 days without repository activity and sends an email first: when that happens, turn the Bump workflow on again under Actions and run it once. GitHub holds the tests run of a pull request opened with the built-in `GITHUB_TOKEN` until a person approves it, so a second job, with no write access to contents or pull requests, starts the tests workflow on each new bump pull request. In the repository settings, under Actions, General, Workflow permissions, turn on "Allow GitHub Actions to create and approve pull requests" before the first bump run, or the bump workflow cannot open its pull requests. If a run pushed a `bump-<cask>-<version>` branch but opened no pull request, delete that branch; the next run creates it again with its pull request.
+- Each cask's `livecheck` block takes the highest build among complete feed items without a Sparkle channel, so the tap ships what a new download from the app's website gets. A feed item with a wrong short version makes `brew bump` fail and the bump run turn red; fix the feed, then rerun it.
+
+---
+
+A Freedom Terminal product. [freedom-terminal.com](https://freedom-terminal.com)

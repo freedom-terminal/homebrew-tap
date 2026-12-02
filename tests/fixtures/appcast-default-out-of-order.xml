@@ -1,0 +1,35 @@
+<?xml version="1.0" standalone="yes"?>
+<!-- A maintenance release, 1.9.1 (191), was published after 2.0 (200) on the
+     default channel, and a canary item sits above both. Sparkle offers the
+     highest default version, so a cask must report 2.0 (200), not the newest
+     item by date. -->
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Fixture</title>
+        <item>
+            <title>2.1</title>
+            <pubDate>Wed, 25 Nov 2026 09:00:00 -0500</pubDate>
+            <sparkle:channel>canary</sparkle:channel>
+            <sparkle:version>210</sparkle:version>
+            <sparkle:shortVersionString>2.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://example.com/Fixture-2.1.dmg" length="1" type="application/octet-stream"/>
+        </item>
+        <item>
+            <title>1.9.1</title>
+            <pubDate>Fri, 20 Nov 2026 09:00:00 -0500</pubDate>
+            <sparkle:version>191</sparkle:version>
+            <sparkle:shortVersionString>1.9.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://example.com/Fixture-1.9.1.dmg" length="1" type="application/octet-stream"/>
+        </item>
+        <item>
+            <title>2.0</title>
+            <pubDate>Tue, 10 Nov 2026 09:00:00 -0500</pubDate>
+            <sparkle:version>200</sparkle:version>
+            <sparkle:shortVersionString>2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://example.com/Fixture-2.0.dmg" length="1" type="application/octet-stream"/>
+        </item>
+    </channel>
+</rss>
