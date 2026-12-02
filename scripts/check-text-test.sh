@@ -109,6 +109,28 @@ chmod 644 "${work}/unreadable.md"
 mkdir -p "${work}/folder.md"
 check "a folder named as a file fails" 1 "${work}/folder.md" "${work}/folder.md: cannot read this file"
 
+# The check reads UTF-8 text only. A Latin-1 line fails with one line, after
+# the findings of the lines before it.
+printf 'One idea \342\200\224 another idea.\nCaf\351 au lait.\nPlain text.\n' >"${work}/latin1.md"
+check "a file that is not valid UTF-8 fails, after its earlier findings" 1 "${work}/latin1.md" "${work}/latin1.md:1: em dash or en dash" "${work}/latin1.md:2: not valid UTF-8"
+
+# An encoded surrogate and a code point past U+10FFFF are not valid UTF-8.
+printf 'Half \355\240\200 a pair.\n' >"${work}/surrogate.md"
+check "an encoded surrogate is not valid UTF-8" 1 "${work}/surrogate.md" "${work}/surrogate.md:1: not valid UTF-8"
+printf 'Past \364\220\200\200 the end.\n' >"${work}/past-max.md"
+check "a code point past U+10FFFF is not valid UTF-8" 1 "${work}/past-max.md" "${work}/past-max.md:1: not valid UTF-8"
+
+# A file name is printed as its own bytes.
+accented_name=$'caf\303\251.md'
+printf 'One idea \342\200\224 another idea.\n' >"${work}/${accented_name}"
+check "a name with an accent is printed as it is" 1 "${work}/${accented_name}" "${work}/${accented_name}:1: em dash or en dash"
+# A PERL_UNICODE setting in the caller's environment changes neither the name
+# nor how a file is read.
+status=0
+PERL_UNICODE=SD "${script}" "${work}/${accented_name}" "${work}/latin1.md" >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/${accented_name}:1: em dash or en dash" "${work}/latin1.md:1: em dash or en dash" "${work}/latin1.md:2: not valid UTF-8"
+verdict "a PERL_UNICODE setting changes nothing" 1 "${status}"
+
 printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/--version"
 check "a file named like an option is scanned" 1 "${work}/--version" "${work}/--version:1: em dash or en dash"
 (cd "${work}" && "${script}" --version >"${work}/out" 2>&1) && status=0 || status="$?"
@@ -121,6 +143,13 @@ status=0
 "${script}" "${work}/clean.md" "${work}/missing.md" "${work}/em-dash.md" "${work}/folder.md" >"${work}/out" 2>&1 || status="$?"
 expect_output "${work}/missing.md: cannot read this file" "${work}/em-dash.md:1: em dash or en dash" "${work}/folder.md: cannot read this file"
 verdict "every named file is checked, after a clean one and a missing one" 1 "${status}"
+
+# A file that is not valid UTF-8 does not stop the check of the files after it.
+printf 'Caf\351.\n' >"${work}/latin1-only.md"
+status=0
+"${script}" "${work}/clean.md" "${work}/latin1-only.md" "${work}/em-dash.md" >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/latin1-only.md:1: not valid UTF-8" "${work}/em-dash.md:1: em dash or en dash"
+verdict "a file that is not valid UTF-8 does not stop the files after it" 1 "${status}"
 
 # Runs the check in a folder with the given arguments and an empty standard
 # input, and adds any change to the folder's listing to the output, so a name
@@ -222,6 +251,18 @@ git -C "${work}/clean-first" add a.md y.md z.md
 (cd "${work}/clean-first" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
 expect_output "y.md:2: em dash or en dash" "y.md:3: emoji" "z.md:1: em dash or en dash"
 verdict "with no arguments, rule breaks after a clean file are found on their own lines" 1 "${status}"
+
+# A tracked binary file is not UTF-8 text, so it fails by design, and the
+# tracked files after it are still checked.
+mkdir -p "${work}/binary"
+git -C "${work}/binary" init --quiet
+printf 'Plain text.\n' >"${work}/binary/a.md"
+printf '\211PNG\r\n\032\n\000\000\000\rIHDR\000\000\000\001' >"${work}/binary/image.png"
+printf 'One idea \342\200\224 another idea.\n' >"${work}/binary/z.md"
+git -C "${work}/binary" add a.md image.png z.md
+(cd "${work}/binary" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "image.png:1: not valid UTF-8" "z.md:1: em dash or en dash"
+verdict "with no arguments, a tracked binary file fails and the files after it are checked" 1 "${status}"
 
 # git ends each path with a NUL only, so a tracked name that holds a newline is
 # one clean file, not two missing ones.

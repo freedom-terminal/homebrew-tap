@@ -5,6 +5,11 @@
 # checks every file git tracks, from the repository root, whatever the
 # current folder.
 #
+# The check accepts UTF-8 text only, so a binary file added to the tap fails it
+# by design. A file whose bytes are not valid UTF-8 (RFC 3629) fails with one
+# line, "<file>:<line>: not valid UTF-8", at its first bad line, after any
+# findings on the lines before it, and the check goes on with the next file.
+#
 # The symbol rule is stricter than the Unicode emoji properties on purpose:
 # every character in the symbol and dingbat blocks fails too, the check mark
 # included.
@@ -22,9 +27,20 @@ set -euo pipefail
 # file, never a command, a mode or the standard input, whatever its first or
 # last character. A name that is not a regular file, or that does not open, is
 # reported in the same pass, so no file is skipped. File names follow `--`, so
-# none is read as an option, and -CSD reads every file as UTF-8. This needs
-# Perl 5.8.1 or later, for -C; the macOS system Perl has been newer since 2007
-# and is 5.34 on current macOS.
+# none is read as an option.
+#
+# Each file is read as bytes, and each line is decoded with utf8::decode and
+# then refused if it holds an encoded surrogate or a code point past U+10FFFF,
+# so exactly RFC 3629 UTF-8 passes. -C0 keeps a PERL_UNICODE setting from
+# changing how files are read or how names print, so a name prints as its own
+# bytes.
+#
+# Version notes, checked on Perl 5.34 (Unicode 13), the macOS system Perl:
+# utf8::decode refuses overlong forms and cut-off sequences there, which older
+# Perl versions were not checked for. \p{Emoji_Presentation} needs a Perl whose
+# Unicode data has the emoji properties; Perl stops with an error on a property
+# it does not know (5.34 does so before it reads any file), which fails the
+# check.
 #
 # The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
 # display as emoji by default, the emoji variation selector, and the emoji,
@@ -35,17 +51,21 @@ check_files()
   then
     return 0
   fi
-  perl -CSD -e '
+  perl -C0 -e '
     $found = 0;
     sub report { print "$name:$.: $_[0]\n"; $found = 1 }
     for $name (@ARGV) {
       my $fh;
-      unless (-f $name && open($fh, "<", $name)) {
+      unless (-f $name && open($fh, "<:raw", $name)) {
         print "$name: cannot read this file\n";
         $found = 1;
         next;
       }
       while (<$fh>) {
+        unless (utf8::decode($_) && !/[\x{D800}-\x{DFFF}]|[^\x{0}-\x{10FFFF}]/) {
+          report("not valid UTF-8");
+          last;
+        }
         report("em dash or en dash") if /[\x{2013}\x{2014}]/;
         report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
         while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
