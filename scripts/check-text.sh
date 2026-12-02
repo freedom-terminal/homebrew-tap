@@ -17,18 +17,11 @@
 # included, and so does the combining enclosing keycap, with or without the
 # emoji variation selector before it.
 #
-# An address is a local part, "@" and a domain. The local part takes letters,
-# digits, dots and the RFC 5322 atext characters ! # $ % & + - ^ _ ~, so a
-# mailbox that only ends in the support address, such as one with "!" before
-# it, is another address. The other atext characters, ' * / = ? ` { | }, are
-# read as separators, as ":", "(" and "<" are, because quotes, code spans,
-# emphasis, paths, URLs, key=value text, templates and tables put them right
-# before an address: a support address written after one is still the support
-# address. A quoted local part, such as "help desk" in quotes, is out of scope
-# by decision. The domain takes letters, marks and digits of any script, so an
-# internationalized domain is an address too, before a top-level domain in
-# ASCII letters; text in a script without spaces, right before or after the
-# support address, does not join it.
+# The address rule reports ordinary ASCII addresses: a local part of letters,
+# digits and . _ % + -, then "@" and an ASCII domain. A character outside that
+# set, such as ! or ~, ends the mailbox name, so "sales!support@..." is read
+# from "support" and passes, and an internationalized domain is not reported;
+# both are decided limits.
 #
 # The rule against naming AI tools is a review step, not part of this check,
 # because the check would have to list those names in the repository.
@@ -65,9 +58,8 @@ set -euo pipefail
 #
 # The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
 # display as emoji by default, the emoji variation selector, the combining
-# enclosing keycap U+20E3, and the emoji, symbol and dingbat blocks. In the
-# address pattern \$ is "$", so no Perl variable is read, and an address is
-# encoded back to UTF-8 before it prints. A name named twice is checked once.
+# enclosing keycap U+20E3, and the emoji, symbol and dingbat blocks. A name
+# named twice is checked once.
 check_files()
 {
   if [[ "$#" -eq 0 ]]
@@ -103,11 +95,8 @@ check_files()
         }
         report("em dash or en dash") if /[\x{2013}\x{2014}]/;
         report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{20E3}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
-        while (/([A-Za-z0-9!#\$%&+^_~.-]+@[\p{L}\p{M}\p{N}.-]+\.[A-Za-z]{2,})/g) {
-          my $address = $1;
-          next if $address eq "support\@freedom-terminal.com";
-          utf8::encode($address);
-          report("contact address $address");
+        while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
+          report("contact address $1") if $1 ne "support\@freedom-terminal.com";
         }
       }
     }
