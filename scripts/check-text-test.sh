@@ -453,9 +453,11 @@ status=0
 verdict "the stub passes a longer ls-files to the real git" 0 "${status}"
 
 # Runs the check with no arguments in a repository, with the stub git failing
-# as named after it lists the given paths (one per line), and expects the
-# given status, so a fixture error that fails some other way cannot pass.
-# Every further argument is a whole line of the expected output.
+# as named: a failed root lookup, or a failed listing after it lists the given
+# paths (one per line). The stub fails with the given status, which the check
+# must keep, so a fixture error that fails some other way cannot pass. Every
+# further argument is a whole line of the expected output, both streams
+# together.
 check_git_failure()
 {
   local name="$1"
@@ -472,9 +474,20 @@ check_git_failure()
 
 check_git_failure "a failed root lookup stops the check" root "${work}/clean" '' 42
 # A root lookup that succeeds but prints nothing stops the check before any
-# file is read. Run from repo/sub, whose own file is clean, a check that went on
-# from the current folder would miss the rule break in README.md and pass.
-check_git_failure "an empty root stops the check before any file is read" empty-root "${work}/repo/sub" '' 1 "check-text: git printed no repository root"
+# file is read: exit 1, nothing on standard output, and one line on standard
+# error. Run from repo/sub, whose own file is clean, a check that went on from
+# the current folder would miss the rule break in README.md and pass. The two
+# streams are kept apart and labeled, so each is compared whole.
+status=0
+(cd "${work}/repo/sub" && STUB_GIT_FAIL=empty-root STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/stdout" 2>"${work}/stderr" || status="$?"
+{
+  echo "standard output:"
+  cat "${work}/stdout"
+  echo "standard error:"
+  cat "${work}/stderr"
+} >"${work}/out"
+expect_output "standard output:" "standard error:" "check-text: git printed no repository root"
+verdict "an empty root stops the check before any file is read" 1 "${status}"
 check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files "${work}/clean" 'README.md' 42
 # git lists nothing, then fails: nothing is scanned, though tracked files
 # break a rule, and the run exits with git's status.
