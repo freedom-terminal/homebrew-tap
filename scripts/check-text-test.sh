@@ -106,18 +106,79 @@ chmod 000 "${work}/unreadable.md"
 check "an unreadable file fails" 1 "${work}/unreadable.md" "${work}/unreadable.md: cannot read this file"
 chmod 644 "${work}/unreadable.md"
 
+mkdir -p "${work}/folder.md"
+check "a folder named as a file fails" 1 "${work}/folder.md" "${work}/folder.md: cannot read this file"
+
 printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/--version"
 check "a file named like an option is scanned" 1 "${work}/--version" "${work}/--version:1: em dash or en dash"
 (cd "${work}" && "${script}" --version >"${work}/out" 2>&1) && status=0 || status="$?"
 expect_output "--version:1: em dash or en dash"
 verdict "a relative file name like an option is scanned" 1 "${status}"
 
-# Every named file is checked: a clean one prints nothing, and a missing one
-# does not stop the check of the files after it.
+# Every named file is checked, in the order named: a clean one prints nothing,
+# and a file that cannot be read does not stop the check of the files after it.
 status=0
-"${script}" "${work}/clean.md" "${work}/missing.md" "${work}/em-dash.md" >"${work}/out" 2>&1 || status="$?"
-expect_output "${work}/missing.md: cannot read this file" "${work}/em-dash.md:1: em dash or en dash"
+"${script}" "${work}/clean.md" "${work}/missing.md" "${work}/em-dash.md" "${work}/folder.md" >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/missing.md: cannot read this file" "${work}/em-dash.md:1: em dash or en dash" "${work}/folder.md: cannot read this file"
 verdict "every named file is checked, after a clean one and a missing one" 1 "${status}"
+
+# Runs the check in a folder with the given arguments and an empty standard
+# input, and adds any change to the folder's listing to the output, so a name
+# that ran a command or was opened for writing fails the case. Sets status.
+run_in()
+{
+  local folder="$1"
+  shift
+  ls -A "${folder}" >"${work}/before"
+  status=0
+  (cd "${folder}" && "${script}" "$@" </dev/null) >"${work}/out" 2>&1 || status="$?"
+  ls -A "${folder}" >"${work}/after"
+  if ! cmp -s "${work}/before" "${work}/after"
+  then
+    echo "the folder changed:" >>"${work}/out"
+    diff "${work}/before" "${work}/after" >>"${work}/out" || true
+  fi
+}
+
+# Every file name is opened as that file, never as a command, a mode or the
+# standard input. Each name below holds a rule break that must be printed.
+names=(" lead.md" "trail.md " "touch MARKER |" "| touch OTHER-MARKER" "<less.md" ">more.md" "-")
+mkdir -p "${work}/names"
+for name in "${names[@]}"
+do
+  printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/names/${name}"
+done
+
+# Runs the check in the names folder on one name, given relative to it so its
+# first character stays first, and expects that name's rule break and exit 1.
+check_name()
+{
+  local case_name="$1"
+  local file="$2"
+  run_in "${work}/names" "${file}"
+  expect_output "${file}:1: em dash or en dash"
+  verdict "${case_name}" 1 "${status}"
+}
+
+check_name "a named file with a leading space is read as that file" " lead.md"
+check_name "a named file with a trailing space is read as that file" "trail.md "
+check_name "a named file that ends in a pipe is read, and no command runs" "touch MARKER |"
+check_name "a named file that starts with a pipe is read, and no command runs" "| touch OTHER-MARKER"
+check_name "a named file that starts with < is read as that file" "<less.md"
+check_name "a named file that starts with > is read, and nothing is written" ">more.md"
+check_name "a named file called - is read as that file, not the standard input" "-"
+
+# The same names, tracked, in a run with no arguments. git lists them in byte order.
+mkdir -p "${work}/tracked-names"
+git -C "${work}/tracked-names" init --quiet
+for name in "${names[@]}"
+do
+  printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/tracked-names/${name}"
+done
+git -C "${work}/tracked-names" add -- "${names[@]}"
+run_in "${work}/tracked-names"
+expect_output " lead.md:1: em dash or en dash" "-:1: em dash or en dash" "<less.md:1: em dash or en dash" ">more.md:1: em dash or en dash" "touch MARKER |:1: em dash or en dash" "trail.md :1: em dash or en dash" "| touch OTHER-MARKER:1: em dash or en dash"
+verdict "with no arguments, tracked names with spaces, pipes, <, > and - are read as those files" 1 "${status}"
 
 # With no arguments the check covers the whole repository, even from a subfolder.
 mkdir -p "${work}/repo/sub"

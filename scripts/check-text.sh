@@ -17,41 +17,45 @@
 set -euo pipefail
 
 # Checks the named files and returns 1 when one breaks a rule or cannot be read.
+#
+# Perl opens each name with the three-argument open, so a name is always that
+# file, never a command, a mode or the standard input, whatever its first or
+# last character. A name that is not a regular file, or that does not open, is
+# reported in the same pass, so no file is skipped. File names follow `--`, so
+# none is read as an option, and -CSD reads every file as UTF-8. This needs
+# Perl 5.8.1 or later, for -C; the macOS system Perl has been newer since 2007
+# and is 5.34 on current macOS.
+#
+# The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
+# display as emoji by default, the emoji variation selector, and the emoji,
+# symbol and dingbat blocks.
 check_files()
 {
-  local status=0
-  local readable=()
-  local file
-  for file in "$@"
-  do
-    if [[ -f "${file}" && -r "${file}" ]]
-    then
-      readable+=("${file}")
-    else
-      echo "${file}: cannot read this file"
-      status=1
-    fi
-  done
-
-  # The em dash is U+2014 and the en dash U+2013. Emoji are the characters that
-  # display as emoji by default, the emoji variation selector, and the emoji,
-  # symbol and dingbat blocks. File names follow `--`, so none is read as an option.
-  if [[ "${#readable[@]}" -gt 0 ]]
+  if [[ "$#" -eq 0 ]]
   then
-    perl -CSD -ne '
-      BEGIN { $found = 0 }
-      sub report { print "$ARGV:$.: $_[0]\n"; $found = 1 }
-      report("em dash or en dash") if /[\x{2013}\x{2014}]/;
-      report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
-      while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
-        report("contact address $1") if $1 ne "support\@freedom-terminal.com";
-      }
-      close ARGV if eof;
-      END { exit $found }
-    ' -- "${readable[@]}" || status=1
+    return 0
   fi
-
-  return "${status}"
+  perl -CSD -e '
+    $found = 0;
+    sub report { print "$name:$.: $_[0]\n"; $found = 1 }
+    for $name (@ARGV) {
+      my $fh;
+      unless (-f $name && open($fh, "<", $name)) {
+        print "$name: cannot read this file\n";
+        $found = 1;
+        next;
+      }
+      while (<$fh>) {
+        report("em dash or en dash") if /[\x{2013}\x{2014}]/;
+        report("emoji") if /\p{Emoji_Presentation}|[\x{FE0F}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/;
+        while (/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g) {
+          report("contact address $1") if $1 ne "support\@freedom-terminal.com";
+        }
+      }
+      close $fh;
+    }
+    exit $found;
+  ' -- "$@" || return 1
 }
 
 if [[ "$#" -gt 0 ]]
