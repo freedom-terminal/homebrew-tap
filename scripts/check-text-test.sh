@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests for check-text.sh. Writes sample files from byte escapes, so this file
-# holds none of the characters the check rejects.
+# holds none of the characters the check rejects. Every case compares the exit
+# status and the whole output.
 #
 # Usage: scripts/check-text-test.sh
 
@@ -14,7 +15,7 @@ trap 'rm -rf "${work}"' EXIT
 failures=0
 
 # Writes the given lines, each a whole line, as the expected output; with no
-# lines it is empty. A case then compares the whole output with it, so a line
+# lines it is empty. verdict then compares the whole output with it, so a line
 # that is missing, merged with another, cut short or extra fails the case.
 expect_output()
 {
@@ -25,126 +26,13 @@ expect_output()
   fi
 }
 
-check()
+# Passes the case when the run exited with the expected status and printed
+# exactly the expected output.
+verdict()
 {
   local name="$1"
   local expected_status="$2"
-  local file="$3"
-  local status=0
-  "${script}" "${file}" >"${work}/out" 2>&1 || status="$?"
-  if [[ "${status}" -eq "${expected_status}" ]]
-  then
-    echo "PASS ${name}"
-  else
-    echo "FAIL ${name}: exit ${status}, expected ${expected_status}"
-    sed 's/^/    /' "${work}/out"
-    failures=$((failures + 1))
-  fi
-}
-
-printf 'Write to support@freedom-terminal.com with any question.\n' >"${work}/clean.md"
-check "plain text with the support address passes" 0 "${work}/clean.md"
-
-printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/em-dash.md"
-check "an em dash fails" 1 "${work}/em-dash.md"
-
-printf 'Pages 1\xe2\x80\x932.\n' >"${work}/en-dash.md"
-check "an en dash fails" 1 "${work}/en-dash.md"
-
-printf 'Done \xf0\x9f\x8e\x89\n' >"${work}/emoji.md"
-check "an emoji fails" 1 "${work}/emoji.md"
-
-printf 'Ready \xe2\x9c\x85\n' >"${work}/symbol-emoji.md"
-check "a symbol emoji fails" 1 "${work}/symbol-emoji.md"
-
-printf 'Mail %s@%s.com instead.\n' "someone" "example" >"${work}/other-email.md"
-check "another contact address fails" 1 "${work}/other-email.md"
-
-printf 'Use a-b and 1-2 with plain hyphens.\n' >"${work}/hyphens.md"
-check "plain hyphens pass" 0 "${work}/hyphens.md"
-
-printf 'Wait \xe2\x8c\x9a\n' >"${work}/watch.md"
-check "the watch emoji fails" 1 "${work}/watch.md"
-
-printf 'Done \xe2\x9c\x93\n' >"${work}/check-mark.md"
-check "a check mark fails, on purpose" 1 "${work}/check-mark.md"
-
-printf 'Use the \xe2\x8c\x98 key.\n' >"${work}/command-key.md"
-check "the Command key symbol passes" 0 "${work}/command-key.md"
-
-check "a missing file fails" 1 "${work}/missing.md"
-
-printf 'Plain text.\n' >"${work}/unreadable.md"
-chmod 000 "${work}/unreadable.md"
-check "an unreadable file fails" 1 "${work}/unreadable.md"
-chmod 644 "${work}/unreadable.md"
-
-printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/--version"
-check "a file named like an option is scanned" 1 "${work}/--version"
-(cd "${work}" && "${script}" --version >"${work}/out" 2>&1) && status=0 || status="$?"
-expect_output "--version:1: em dash or en dash"
-if [[ "${status}" -eq 1 ]] && cmp -s "${work}/expected" "${work}/out"
-then
-  echo "PASS a relative file name like an option is scanned"
-else
-  echo "FAIL a relative file name like an option is scanned: exit ${status}"
-  sed 's/^/    /' "${work}/out"
-  failures=$((failures + 1))
-fi
-
-# With no arguments the check covers the whole repository, even from a subfolder.
-mkdir -p "${work}/repo/sub"
-git -C "${work}/repo" init --quiet
-printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/repo/README.md"
-printf 'Plain text.\n' >"${work}/repo/sub/ok.md"
-git -C "${work}/repo" add README.md sub/ok.md
-(cd "${work}/repo/sub" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
-expect_output "README.md:1: em dash or en dash"
-if [[ "${status}" -eq 1 ]] && cmp -s "${work}/expected" "${work}/out"
-then
-  echo "PASS with no arguments, a run from a subfolder checks the whole repository"
-else
-  echo "FAIL with no arguments, a run from a subfolder checks the whole repository: exit ${status}"
-  sed 's/^/    /' "${work}/out"
-  failures=$((failures + 1))
-fi
-
-# A failure of git itself must stop the check. In a clean repository, with a
-# stub git first on PATH, git is the only thing that can fail.
-mkdir -p "${work}/clean" "${work}/bin"
-git -C "${work}/clean" init --quiet
-printf 'Plain text.\n' >"${work}/clean/README.md"
-git -C "${work}/clean" add README.md
-cp "${script%/*}/git-stub.sh" "${work}/bin/git"
-chmod +x "${work}/bin/git"
-real_git="$(command -v git)"
-
-# Every tracked file breaks a rule, so any file scanned prints a line. git lists
-# them as 1.md, a.md, y.md, z.md.
-mkdir -p "${work}/breaks"
-git -C "${work}/breaks" init --quiet
-for name in 1.md a.md y.md z.md
-do
-  printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/breaks/${name}"
-done
-git -C "${work}/breaks" add 1.md a.md y.md z.md
-
-# Runs the check with no arguments in a repository, with the stub git failing
-# as named after it lists the given paths (one per line), and expects the
-# given status, so a fixture error that fails some other way cannot pass.
-# Every further argument is a whole line of the output, which must hold those
-# lines in order and nothing else.
-check_git_failure()
-{
-  local name="$1"
-  local failure="$2"
-  local repository="$3"
-  local list="$4"
-  local expected_status="$5"
-  shift 5
-  local status=0
-  (cd "${repository}" && STUB_GIT_FAIL="${failure}" STUB_GIT_LIST="${list}" STUB_GIT_STATUS="${expected_status}" STUB_GIT_ROOT="${repository}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/out" 2>&1 || status="$?"
-  expect_output "$@"
+  local status="$3"
   if [[ "${status}" -eq "${expected_status}" ]] && cmp -s "${work}/expected" "${work}/out"
   then
     echo "PASS ${name}"
@@ -158,6 +46,169 @@ check_git_failure()
   fi
 }
 
+# Runs the check on one file. Every argument after the file is a whole line of
+# the expected output.
+check()
+{
+  local name="$1"
+  local expected_status="$2"
+  local file="$3"
+  shift 3
+  local status=0
+  "${script}" "${file}" >"${work}/out" 2>&1 || status="$?"
+  expect_output "$@"
+  verdict "${name}" "${expected_status}" "${status}"
+}
+
+printf 'Write to support@freedom-terminal.com with any question.\n' >"${work}/clean.md"
+check "plain text with the support address passes" 0 "${work}/clean.md"
+
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/em-dash.md"
+check "an em dash fails" 1 "${work}/em-dash.md" "${work}/em-dash.md:1: em dash or en dash"
+
+printf 'Pages 1\xe2\x80\x932.\n' >"${work}/en-dash.md"
+check "an en dash fails" 1 "${work}/en-dash.md" "${work}/en-dash.md:1: em dash or en dash"
+
+printf 'Done \xf0\x9f\x8e\x89\n' >"${work}/emoji.md"
+check "an emoji fails" 1 "${work}/emoji.md" "${work}/emoji.md:1: emoji"
+
+printf 'Ready \xe2\x9c\x85\n' >"${work}/symbol-emoji.md"
+check "a symbol emoji fails" 1 "${work}/symbol-emoji.md" "${work}/symbol-emoji.md:1: emoji"
+
+# The left right arrow is not an emoji by default and sits outside the blocked
+# ranges; only the emoji variation selector after it makes it one.
+printf 'Swap \xe2\x86\x94\xef\xb8\x8f sides.\n' >"${work}/variation.md"
+check "the emoji variation selector fails" 1 "${work}/variation.md" "${work}/variation.md:1: emoji"
+
+# Two other addresses on one line, around the support address: each other one
+# is reported. The addresses are built here, so this file holds none.
+printf -v first '%s@%s.com' someone example
+printf -v second '%s@%s.org' another example
+printf 'Mail %s, support@freedom-terminal.com or %s.\n' "${first}" "${second}" >"${work}/other-email.md"
+check "every other contact address fails" 1 "${work}/other-email.md" "${work}/other-email.md:1: contact address ${first}" "${work}/other-email.md:1: contact address ${second}"
+
+printf 'Use a-b and 1-2 with plain hyphens.\n' >"${work}/hyphens.md"
+check "plain hyphens pass" 0 "${work}/hyphens.md"
+
+printf 'Wait \xe2\x8c\x9a\n' >"${work}/watch.md"
+check "the watch emoji fails" 1 "${work}/watch.md" "${work}/watch.md:1: emoji"
+
+printf 'Done \xe2\x9c\x93\n' >"${work}/check-mark.md"
+check "a check mark fails, on purpose" 1 "${work}/check-mark.md" "${work}/check-mark.md:1: emoji"
+
+printf 'Use the \xe2\x8c\x98 key.\n' >"${work}/command-key.md"
+check "the Command key symbol passes" 0 "${work}/command-key.md"
+
+check "a missing file fails" 1 "${work}/missing.md" "${work}/missing.md: cannot read this file"
+
+printf 'Plain text.\n' >"${work}/unreadable.md"
+chmod 000 "${work}/unreadable.md"
+check "an unreadable file fails" 1 "${work}/unreadable.md" "${work}/unreadable.md: cannot read this file"
+chmod 644 "${work}/unreadable.md"
+
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/--version"
+check "a file named like an option is scanned" 1 "${work}/--version" "${work}/--version:1: em dash or en dash"
+(cd "${work}" && "${script}" --version >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "--version:1: em dash or en dash"
+verdict "a relative file name like an option is scanned" 1 "${status}"
+
+# Every named file is checked: a clean one prints nothing, and a missing one
+# does not stop the check of the files after it.
+status=0
+"${script}" "${work}/clean.md" "${work}/missing.md" "${work}/em-dash.md" >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/missing.md: cannot read this file" "${work}/em-dash.md:1: em dash or en dash"
+verdict "every named file is checked, after a clean one and a missing one" 1 "${status}"
+
+# With no arguments the check covers the whole repository, even from a subfolder.
+mkdir -p "${work}/repo/sub"
+git -C "${work}/repo" init --quiet
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/repo/README.md"
+printf 'Plain text.\n' >"${work}/repo/sub/ok.md"
+git -C "${work}/repo" add README.md sub/ok.md
+(cd "${work}/repo/sub" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "README.md:1: em dash or en dash"
+verdict "with no arguments, a run from a subfolder checks the whole repository" 1 "${status}"
+
+# Run with no arguments, a repository with no tracked files passes.
+mkdir -p "${work}/empty"
+git -C "${work}/empty" init --quiet
+(cd "${work}/empty" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output
+verdict "with no arguments, a repository with no tracked files passes" 0 "${status}"
+
+# Every tracked file breaks a rule, so any file scanned prints a line. git lists
+# them as 1.md, a.md, y.md, z.md.
+mkdir -p "${work}/breaks"
+git -C "${work}/breaks" init --quiet
+for name in 1.md a.md y.md z.md
+do
+  printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/breaks/${name}"
+done
+git -C "${work}/breaks" add 1.md a.md y.md z.md
+(cd "${work}/breaks" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "1.md:1: em dash or en dash" "a.md:1: em dash or en dash" "y.md:1: em dash or en dash" "z.md:1: em dash or en dash"
+verdict "with no arguments, every rule break is found" 1 "${status}"
+
+# git lists a clean file first, then rule breaks on lines 2 and 3 of one file
+# and line 1 of the next. A broken file that git does not track is not checked.
+mkdir -p "${work}/clean-first"
+git -C "${work}/clean-first" init --quiet
+printf 'Plain text.\n' >"${work}/clean-first/a.md"
+printf 'Plain text.\nOne idea \xe2\x80\x94 another idea.\nDone \xf0\x9f\x8e\x89\n' >"${work}/clean-first/y.md"
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/clean-first/z.md"
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/clean-first/untracked.md"
+git -C "${work}/clean-first" add a.md y.md z.md
+(cd "${work}/clean-first" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "y.md:2: em dash or en dash" "y.md:3: emoji" "z.md:1: em dash or en dash"
+verdict "with no arguments, rule breaks after a clean file are found on their own lines" 1 "${status}"
+
+# git ends each path with a NUL only, so a tracked name that holds a newline is
+# one clean file, not two missing ones.
+mkdir -p "${work}/newline"
+git -C "${work}/newline" init --quiet
+newline_name=$'two\nlines.md'
+printf 'Plain text.\n' >"${work}/newline/${newline_name}"
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/newline/z.md"
+git -C "${work}/newline" add -- "${newline_name}" z.md
+(cd "${work}/newline" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+expect_output "z.md:1: em dash or en dash"
+verdict "with no arguments, a tracked name that holds a newline is one file" 1 "${status}"
+
+# A failure of git itself must stop the check. In a clean repository, with a
+# stub git first on PATH, git is the only thing that can fail.
+mkdir -p "${work}/clean" "${work}/bin"
+git -C "${work}/clean" init --quiet
+printf 'Plain text.\n' >"${work}/clean/README.md"
+git -C "${work}/clean" add README.md
+cp "${script%/*}/git-stub.sh" "${work}/bin/git"
+chmod +x "${work}/bin/git"
+real_git="$(command -v git)"
+
+# The stub prints a usable root before it fails, so the root case below shows
+# that the check stops on git's status, not on an empty path.
+status=0
+STUB_GIT_FAIL=root STUB_GIT_STATUS=42 STUB_GIT_ROOT="${work}/clean" STUB_GIT_REAL="${real_git}" "${work}/bin/git" rev-parse --show-toplevel >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/clean"
+verdict "the stub prints the root before a failed root lookup" 42 "${status}"
+
+# Runs the check with no arguments in a repository, with the stub git failing
+# as named after it lists the given paths (one per line), and expects the
+# given status, so a fixture error that fails some other way cannot pass.
+# Every further argument is a whole line of the expected output.
+check_git_failure()
+{
+  local name="$1"
+  local failure="$2"
+  local repository="$3"
+  local list="$4"
+  local expected_status="$5"
+  shift 5
+  local status=0
+  (cd "${repository}" && STUB_GIT_FAIL="${failure}" STUB_GIT_LIST="${list}" STUB_GIT_STATUS="${expected_status}" STUB_GIT_ROOT="${repository}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/out" 2>&1 || status="$?"
+  expect_output "$@"
+  verdict "${name}" "${expected_status}" "${status}"
+}
+
 check_git_failure "a failed root lookup stops the check" root "${work}/clean" '' 42
 check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files "${work}/clean" 'README.md' 42
 # git lists nothing, then fails: nothing is scanned, though tracked files
@@ -165,72 +216,30 @@ check_git_failure "a failed git ls-files stops the check, even after part of the
 check_git_failure "a failed git ls-files with no paths scans nothing and keeps git's status" ls-files "${work}/breaks" '' 43
 # git lists two of the files that break a rule, then fails: both rule breaks
 # are printed, the unlisted ones are not, and the run exits with git's status.
+# The list ends with a newline, which the stub must not turn into a path.
 check_git_failure "a failed git ls-files wins over rule breaks, and only listed files are scanned" ls-files "${work}/breaks" 'y.md
-z.md' 42 "y.md:1: em dash or en dash" "z.md:1: em dash or en dash"
+z.md
+' 42 "y.md:1: em dash or en dash" "z.md:1: em dash or en dash"
 # A listed path that starts with a digit stays whole after the path before it.
 check_git_failure "a listed path that starts with a digit is scanned whole" ls-files "${work}/breaks" 'a.md
 1.md' 42 "a.md:1: em dash or en dash" "1.md:1: em dash or en dash"
-
-# Run with no arguments, a repository with no tracked files passes.
-mkdir -p "${work}/empty"
-git -C "${work}/empty" init --quiet
-(cd "${work}/empty" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
-if [[ "${status}" -eq 0 ]]
-then
-  echo "PASS with no arguments, a repository with no tracked files passes"
-else
-  echo "FAIL with no arguments, a repository with no tracked files passes: exit ${status}"
-  sed 's/^/    /' "${work}/out"
-  failures=$((failures + 1))
-fi
-
-# Run with no arguments, the rule break in every tracked file is found.
-(cd "${work}/breaks" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
-expect_output "1.md:1: em dash or en dash" "a.md:1: em dash or en dash" "y.md:1: em dash or en dash" "z.md:1: em dash or en dash"
-if [[ "${status}" -eq 1 ]] && cmp -s "${work}/expected" "${work}/out"
-then
-  echo "PASS with no arguments, every rule break is found"
-else
-  echo "FAIL with no arguments, every rule break is found: exit ${status}"
-  sed 's/^/    /' "${work}/out"
-  failures=$((failures + 1))
-fi
 
 # The check makes no temporary file: with TMPDIR where no file can be made, it
 # still scans, passes a clean tree and fails a broken one.
 unusable="${work}/no-such-folder/tmp"
 (cd "${work}/clean" && TMPDIR="${unusable}" "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
-if [[ "${status}" -eq 0 ]]
-then
-  echo "PASS with TMPDIR unusable, a clean tree passes"
-else
-  echo "FAIL with TMPDIR unusable, a clean tree passes: exit ${status}"
-  sed 's/^/    /' "${work}/out"
-  failures=$((failures + 1))
-fi
+expect_output
+verdict "with TMPDIR unusable, a clean tree passes" 0 "${status}"
 (cd "${work}/repo" && TMPDIR="${unusable}" "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
 expect_output "README.md:1: em dash or en dash"
-if [[ "${status}" -eq 1 ]] && cmp -s "${work}/expected" "${work}/out"
-then
-  echo "PASS with TMPDIR unusable, a broken tree still fails"
-else
-  echo "FAIL with TMPDIR unusable, a broken tree still fails: exit ${status}"
-  sed 's/^/    /' "${work}/out"
-  failures=$((failures + 1))
-fi
+verdict "with TMPDIR unusable, a broken tree still fails" 1 "${status}"
 # macOS mktemp ignores an unusable TMPDIR, so also make every mktemp fail.
 mkdir -p "${work}/no-mktemp"
 printf '#!/bin/sh\nexit 1\n' >"${work}/no-mktemp/mktemp"
 chmod +x "${work}/no-mktemp/mktemp"
 (cd "${work}/clean" && PATH="${work}/no-mktemp:${PATH}" "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
-if [[ "${status}" -eq 0 ]]
-then
-  echo "PASS with every mktemp failing, a clean tree passes"
-else
-  echo "FAIL with every mktemp failing, a clean tree passes: exit ${status}"
-  sed 's/^/    /' "${work}/out"
-  failures=$((failures + 1))
-fi
+expect_output
+verdict "with every mktemp failing, a clean tree passes" 0 "${status}"
 
 if [[ "${failures}" -gt 0 ]]
 then

@@ -129,6 +129,8 @@ mkdir -p "${repo}/Casks/e"
 git_quiet mv Casks/e.rb Casks/e/e.rb
 git_quiet commit --message move
 check "a cask moved into a subfolder prints its token" "${repo}" 'e' main
+# Main is not HEAD here, so a push run with no head must compare with HEAD.
+check "a push run with no head compares with HEAD" "${repo}" 'e' --push main
 
 # A shallow clone has the branch tips but no common history.
 git clone --quiet --depth 1 --no-single-branch "file://${repo}" "${work}/shallow" 2>/dev/null
@@ -138,18 +140,20 @@ c
 e' origin/main
 
 # A failed root lookup must stop the script, even when git printed a usable path,
-# with exit 42, the status this case gives the stub, so a fixture error cannot pass.
+# with exit 44, the status this case gives the stub, and print nothing, so a
+# fixture error cannot pass. The text check test asks the stub for 42, so the
+# two tests together show that the stub keeps the status it is given.
 mkdir -p "${work}/bin"
 cp "${script%/*}/git-stub.sh" "${work}/bin/git"
 chmod +x "${work}/bin/git"
 real_git="$(command -v git)"
 status=0
-(cd "${repo}" && STUB_GIT_FAIL=root STUB_GIT_STATUS=42 STUB_GIT_ROOT="${repo}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>&1 || status="$?"
-if [[ "${status}" -eq 42 ]]
+(cd "${repo}" && STUB_GIT_FAIL=root STUB_GIT_STATUS=44 STUB_GIT_ROOT="${repo}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>&1 || status="$?"
+if [[ "${status}" -eq 44 && ! -s "${work}/out" ]]
 then
   echo "PASS a failed root lookup stops the script with git's status"
 else
-  echo "FAIL a failed root lookup stops the script with git's status: exit ${status}, expected 42"
+  echo "FAIL a failed root lookup stops the script with git's status: exit ${status}, expected 44 and no output"
   sed 's/^/    /' "${work}/out"
   failures=$((failures + 1))
 fi

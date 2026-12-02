@@ -6,7 +6,8 @@
 #   STUB_GIT_FAIL=ls-files  `ls-files -z` prints each path in STUB_GIT_LIST with a
 #                           NUL after it, then fails
 #   STUB_GIT_LIST           the paths, one per line, as plain text with no escapes;
-#                           unset or empty prints nothing
+#                           an empty line is no path, so unset, empty or a final
+#                           newline prints nothing more
 #   STUB_GIT_STATUS         the status of the failure; a failure needs it
 #
 # Every other command goes to the real git named in STUB_GIT_REAL.
@@ -26,13 +27,13 @@ case "${1-} ${2-}" in
     if [[ "${STUB_GIT_FAIL-}" == "ls-files" ]]
     then
       status="${STUB_GIT_STATUS:?STUB_GIT_STATUS must name the failure status}"
-      if [[ -n "${STUB_GIT_LIST-}" ]]
-      then
-        while IFS= read -r path
-        do
+      while IFS= read -r path
+      do
+        if [[ -n "${path}" ]]
+        then
           printf '%s\0' "${path}"
-        done <<<"${STUB_GIT_LIST}"
-      fi
+        fi
+      done <<<"${STUB_GIT_LIST-}"
       exit "${status}"
     fi
     ;;
