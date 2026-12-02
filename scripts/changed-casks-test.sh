@@ -19,21 +19,32 @@ git_quiet()
   git -C "${repo}" -c user.name=test -c user.email=test -c commit.gpgsign=false "$@" >/dev/null 2>&1
 }
 
-# Runs the script in a repository with the given arguments and compares the
-# tokens it prints with the expected ones.
+# Runs the script in a repository with the given arguments. It must exit 0 and
+# print exactly the expected tokens, one per line, byte for byte, or nothing
+# when none are expected. Standard error is not compared: the note that every
+# cask counts as changed is for people reading the log, not part of the contract.
 check()
 {
   local name="$1"
   local directory="$2"
   local expected="$3"
   shift 3
-  local actual
-  actual="$(cd "${directory}" && "${script}" "$@" 2>/dev/null)" || actual="script failed: ${actual:-}"
-  if [[ "${actual}" == "${expected}" ]]
+  local status=0
+  : >"${work}/expected"
+  if [[ -n "${expected}" ]]
+  then
+    printf '%s\n' "${expected}" >"${work}/expected"
+  fi
+  (cd "${directory}" && "${script}" "$@" 2>/dev/null) >"${work}/out" || status="$?"
+  if [[ "${status}" -eq 0 ]] && cmp -s "${work}/expected" "${work}/out"
   then
     echo "PASS ${name}"
   else
-    echo "FAIL ${name}: expected [${expected}] got [${actual}]"
+    echo "FAIL ${name}: exit ${status}, expected 0"
+    echo "  expected output:"
+    sed 's/^/    /' "${work}/expected"
+    echo "  output:"
+    sed 's/^/    /' "${work}/out"
     failures=$((failures + 1))
   fi
 }

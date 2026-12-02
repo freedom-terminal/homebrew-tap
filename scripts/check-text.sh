@@ -29,11 +29,14 @@ set -euo pipefail
 # reported in the same pass, so no file is skipped. File names follow `--`, so
 # none is read as an option.
 #
-# Each file is read as bytes, and each line is decoded with utf8::decode and
-# then refused if it holds an encoded surrogate or a code point past U+10FFFF,
-# so exactly RFC 3629 UTF-8 passes. -C0 keeps a PERL_UNICODE setting from
-# changing how files are read or how names print, so a name prints as its own
-# bytes.
+# Each file is read whole, as bytes, with read, which returns undef when a read
+# fails after the open; that file is then reported as unreadable too. A line
+# read with <$fh> would not do: on a failed read it stops as at the end of the
+# file and clears the error, so close and eof report nothing. Each line is then
+# decoded with utf8::decode and refused if it holds an encoded surrogate or a
+# code point past U+10FFFF, so exactly RFC 3629 UTF-8 passes. -C0 keeps a
+# PERL_UNICODE setting from changing how files are read or how names print, so
+# a name prints as its own bytes.
 #
 # Version notes, checked on Perl 5.34 (Unicode 13), the macOS system Perl:
 # utf8::decode refuses overlong forms and cut-off sequences there, which older
@@ -53,15 +56,26 @@ check_files()
   fi
   perl -C0 -e '
     $found = 0;
-    sub report { print "$name:$.: $_[0]\n"; $found = 1 }
+    sub report { print "$name:$line: $_[0]\n"; $found = 1 }
     for $name (@ARGV) {
       my $fh;
+      my $text = "";
+      my $got;
       unless (-f $name && open($fh, "<:raw", $name)) {
         print "$name: cannot read this file\n";
         $found = 1;
         next;
       }
-      while (<$fh>) {
+      while ($got = read($fh, $text, 65536, length $text)) {
+      }
+      unless (defined $got && close($fh)) {
+        print "$name: cannot read this file\n";
+        $found = 1;
+        next;
+      }
+      $line = 0;
+      for (split /^/, $text) {
+        $line++;
         unless (utf8::decode($_) && !/[\x{D800}-\x{DFFF}]|[^\x{0}-\x{10FFFF}]/) {
           report("not valid UTF-8");
           last;
@@ -72,7 +86,6 @@ check_files()
           report("contact address $1") if $1 ne "support\@freedom-terminal.com";
         }
       }
-      close $fh;
     }
     exit $found;
   ' -- "$@" || return 1

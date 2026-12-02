@@ -7,7 +7,8 @@
 
 set -euo pipefail
 # No stub setting may come from the caller: each case names the ones it uses.
-unset "${!STUB_@}"
+# Nor may a Perl module setting, which the read error cases set for one run.
+unset "${!STUB_@}" PERL5OPT PERL5LIB
 
 script="$(cd "$(dirname "$0")" && pwd)/check-text.sh"
 work="$(mktemp -d)"
@@ -120,6 +121,15 @@ check "an encoded surrogate is not valid UTF-8" 1 "${work}/surrogate.md" "${work
 printf 'Past \364\220\200\200 the end.\n' >"${work}/past-max.md"
 check "a code point past U+10FFFF is not valid UTF-8" 1 "${work}/past-max.md" "${work}/past-max.md:1: not valid UTF-8"
 
+# An overlong form, and a sequence cut off at the end of the file, with and
+# without a final newline, are not valid UTF-8.
+printf 'Slash \300\257 here.\n' >"${work}/overlong.md"
+check "an overlong form is not valid UTF-8" 1 "${work}/overlong.md" "${work}/overlong.md:1: not valid UTF-8"
+printf 'Plain text.\nCut \342\200\n' >"${work}/cut-newline.md"
+check "a sequence cut off before the final newline is not valid UTF-8" 1 "${work}/cut-newline.md" "${work}/cut-newline.md:2: not valid UTF-8"
+printf 'Plain text.\nCut \342\200' >"${work}/cut-end.md"
+check "a sequence cut off at the very end of the file is not valid UTF-8" 1 "${work}/cut-end.md" "${work}/cut-end.md:2: not valid UTF-8"
+
 # A file name is printed as its own bytes.
 accented_name=$'caf\303\251.md'
 printf 'One idea \342\200\224 another idea.\n' >"${work}/${accented_name}"
@@ -150,6 +160,41 @@ status=0
 "${script}" "${work}/clean.md" "${work}/latin1-only.md" "${work}/em-dash.md" >"${work}/out" 2>&1 || status="$?"
 expect_output "${work}/latin1-only.md:1: not valid UTF-8" "${work}/em-dash.md:1: em dash or en dash"
 verdict "a file that is not valid UTF-8 does not stop the files after it" 1 "${status}"
+
+# A read that fails after the file opened is not taken for the end of the file.
+# Perl loads this module through PERL5OPT, as it loads any module. After each
+# open succeeds, the module points the file's descriptor at a write-only file,
+# so every read of it fails, whichever read call the check uses, the way it
+# would on a failing disk. The check has no branch for the test.
+mkdir -p "${work}/lib"
+cat >"${work}/lib/BreakRead.pm" <<'PERL'
+package BreakRead;
+use POSIX ();
+open(my $write_only, ">>", "/dev/null") or die;
+*CORE::GLOBAL::open = sub (*;$@) {
+  my $opened = CORE::open($_[0], $_[1], $_[2]);
+  POSIX::dup2(fileno($write_only), fileno($_[0])) if $opened;
+  return $opened;
+};
+1;
+PERL
+status=0
+PERL5LIB="${work}/lib" PERL5OPT=-MBreakRead "${script}" "${work}/clean.md" "${work}/em-dash.md" >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/clean.md: cannot read this file" "${work}/em-dash.md: cannot read this file"
+verdict "a read that fails after the open fails the check, for every file" 1 "${status}"
+# The same way, an error that close reports after a full read fails the file.
+cat >"${work}/lib/FailClose.pm" <<'PERL'
+package FailClose;
+*CORE::GLOBAL::close = sub (;*) {
+  CORE::close($_[0]);
+  return 0;
+};
+1;
+PERL
+status=0
+PERL5LIB="${work}/lib" PERL5OPT=-MFailClose "${script}" "${work}/em-dash.md" >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/em-dash.md: cannot read this file"
+verdict "an error reported by close fails the check" 1 "${status}"
 
 # Runs the check in a folder with the given arguments and an empty standard
 # input, and adds any change to the folder's listing to the output, so a name
@@ -265,15 +310,16 @@ expect_output "image.png:1: not valid UTF-8" "z.md:1: em dash or en dash"
 verdict "with no arguments, a tracked binary file fails and the files after it are checked" 1 "${status}"
 
 # git ends each path with a NUL only, so a tracked name that holds a newline is
-# one clean file, not two missing ones.
+# one file, not two missing ones: its rule break prints under its whole name,
+# newline included.
 mkdir -p "${work}/newline"
 git -C "${work}/newline" init --quiet
 newline_name=$'two\nlines.md'
-printf 'Plain text.\n' >"${work}/newline/${newline_name}"
+printf 'One idea \342\200\224 another idea.\n' >"${work}/newline/${newline_name}"
 printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/newline/z.md"
 git -C "${work}/newline" add -- "${newline_name}" z.md
 (cd "${work}/newline" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
-expect_output "z.md:1: em dash or en dash"
+expect_output "${newline_name}:1: em dash or en dash" "z.md:1: em dash or en dash"
 verdict "with no arguments, a tracked name that holds a newline is one file" 1 "${status}"
 
 # A failure of git itself must stop the check. In a clean repository, with a
