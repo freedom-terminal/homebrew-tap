@@ -130,6 +130,24 @@ check "a sequence cut off before the final newline is not valid UTF-8" 1 "${work
 printf 'Plain text.\nCut \342\200' >"${work}/cut-end.md"
 check "a sequence cut off at the very end of the file is not valid UTF-8" 1 "${work}/cut-end.md" "${work}/cut-end.md:2: not valid UTF-8"
 
+# A file longer than one read of 64 KiB: 4096 clean lines of 17 bytes, then a
+# rule break on line 4097.
+i=0
+while [[ "${i}" -lt 4096 ]]
+do
+  printf 'Plain text here.\n'
+  i=$((i + 1))
+done >"${work}/long.md"
+printf 'One idea \342\200\224 another idea.\n' >>"${work}/long.md"
+check "a file longer than one read is checked to its end" 1 "${work}/long.md" "${work}/long.md:4097: em dash or en dash"
+
+# Only a line feed ends a line: a carriage return alone does not, and a carriage
+# return and line feed end one line, not two.
+printf 'first\r One idea \342\200\224 another idea.\n' >"${work}/lone-cr.md"
+check "a carriage return alone does not end a line" 1 "${work}/lone-cr.md" "${work}/lone-cr.md:1: em dash or en dash"
+printf 'One\r\nTwo\r\nThree \342\200\224 four.\r\n' >"${work}/crlf.md"
+check "a carriage return and line feed end one line" 1 "${work}/crlf.md" "${work}/crlf.md:3: em dash or en dash"
+
 # A file name is printed as its own bytes.
 accented_name=$'caf\303\251.md'
 printf 'One idea \342\200\224 another idea.\n' >"${work}/${accented_name}"
@@ -195,6 +213,23 @@ status=0
 PERL5LIB="${work}/lib" PERL5OPT=-MFailClose "${script}" "${work}/em-dash.md" >"${work}/out" 2>&1 || status="$?"
 expect_output "${work}/em-dash.md: cannot read this file"
 verdict "an error reported by close fails the check" 1 "${status}"
+# A later read that fails while close still succeeds: this module lets the
+# first read through, makes the second return undef, as a read that fails part
+# way would, and leaves close alone. The file is longer than one read.
+cat >"${work}/lib/FailSecondRead.pm" <<'PERL'
+package FailSecondRead;
+my $calls = 0;
+*CORE::GLOBAL::read = sub (*\$$;$) {
+  $calls++;
+  return undef if $calls > 1;
+  return CORE::read($_[0], ${$_[1]}, $_[2], $_[3]);
+};
+1;
+PERL
+status=0
+PERL5LIB="${work}/lib" PERL5OPT=-MFailSecondRead "${script}" "${work}/long.md" >"${work}/out" 2>&1 || status="$?"
+expect_output "${work}/long.md: cannot read this file"
+verdict "a later read that fails fails the check, though close succeeds" 1 "${status}"
 
 # Runs the check in a folder with the given arguments and an empty standard
 # input, and adds any change to the folder's listing to the output, so a name
