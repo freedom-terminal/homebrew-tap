@@ -103,33 +103,50 @@ cp "${script%/*}/git-stub.sh" "${work}/bin/git"
 chmod +x "${work}/bin/git"
 real_git="$(command -v git)"
 
+# Two rule breaks in two files that git lists after a clean file.
+mkdir -p "${work}/later"
+git -C "${work}/later" init --quiet
+printf 'Plain text.\n' >"${work}/later/a.md"
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/later/y.md"
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/later/z.md"
+git -C "${work}/later" add a.md y.md z.md
+
 # Runs the check with no arguments in a repository, with the stub git failing
-# as named, and expects exit 42, the stub's own status, so a fixture error
-# that fails some other way cannot pass. When given, a line of the output must
-# also appear.
+# as named after it lists the given paths, and expects the given status, so a
+# fixture error that fails some other way cannot pass. Every further argument
+# is a line that the output must hold.
 check_git_failure()
 {
   local name="$1"
   local failure="$2"
   local repository="$3"
-  local expected_output="${4:-}"
+  local list="$4"
+  local expected_status="$5"
+  shift 5
   local status=0
-  (cd "${repository}" && STUB_GIT_FAIL="${failure}" STUB_GIT_ROOT="${repository}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/out" 2>&1 || status="$?"
-  if [[ "${status}" -eq 42 ]] && { [[ -z "${expected_output}" ]] || grep -qF -- "${expected_output}" "${work}/out"; }
+  local missing=""
+  local line
+  (cd "${repository}" && STUB_GIT_FAIL="${failure}" STUB_GIT_LIST="${list}" STUB_GIT_STATUS="${expected_status}" STUB_GIT_ROOT="${repository}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/out" 2>&1 || status="$?"
+  for line in "$@"
+  do
+    grep -qF -- "${line}" "${work}/out" || missing+=" [${line}]"
+  done
+  if [[ "${status}" -eq "${expected_status}" && -z "${missing}" ]]
   then
     echo "PASS ${name}"
   else
-    echo "FAIL ${name}: exit ${status}, expected 42"
+    echo "FAIL ${name}: exit ${status}, expected ${expected_status}${missing:+; missing${missing}}"
     sed 's/^/    /' "${work}/out"
     failures=$((failures + 1))
   fi
 }
 
-check_git_failure "a failed root lookup stops the check" root "${work}/clean"
-check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files "${work}/clean"
-# git lists README.md, which breaks a rule, and then fails: the rule break is
+check_git_failure "a failed root lookup stops the check" root "${work}/clean" '' 42
+check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files "${work}/clean" 'README.md\0' 42
+check_git_failure "a failed git ls-files with no paths stops the check with git's status" ls-files "${work}/clean" '' 43
+# git lists two files that break a rule, then fails: both rule breaks are
 # still printed, and the run exits with git's status.
-check_git_failure "a failed git ls-files wins over a rule break, which is still printed" ls-files "${work}/repo" "README.md:1:"
+check_git_failure "a failed git ls-files wins over rule breaks, which are all printed" ls-files "${work}/later" 'y.md\0z.md\0' 42 "y.md:1:" "z.md:1:"
 
 # Run with no arguments, a repository with no tracked files passes.
 mkdir -p "${work}/empty"
@@ -144,18 +161,13 @@ else
   failures=$((failures + 1))
 fi
 
-# A rule break in a file that git lists after a clean file is still found.
-mkdir -p "${work}/later"
-git -C "${work}/later" init --quiet
-printf 'Plain text.\n' >"${work}/later/a.md"
-printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/later/z.md"
-git -C "${work}/later" add a.md z.md
+# Run with no arguments, every rule break in files listed after a clean file is found.
 (cd "${work}/later" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
-if [[ "${status}" -eq 1 ]] && grep -q "z.md:1:" "${work}/out"
+if [[ "${status}" -eq 1 ]] && grep -q "y.md:1:" "${work}/out" && grep -q "z.md:1:" "${work}/out"
 then
-  echo "PASS with no arguments, a rule break in a later file is found"
+  echo "PASS with no arguments, every rule break in later files is found"
 else
-  echo "FAIL with no arguments, a rule break in a later file is found: exit ${status}"
+  echo "FAIL with no arguments, every rule break in later files is found: exit ${status}"
   sed 's/^/    /' "${work}/out"
   failures=$((failures + 1))
 fi
