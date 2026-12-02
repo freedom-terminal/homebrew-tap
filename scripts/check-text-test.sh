@@ -11,7 +11,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 failures=0
 
-check() {
+check()
+{
   local name="$1"
   local expected_status="$2"
   local file="$3"
@@ -102,25 +103,62 @@ cp "${script%/*}/git-stub.sh" "${work}/bin/git"
 chmod +x "${work}/bin/git"
 real_git="$(command -v git)"
 
-# Runs the check with no arguments in the clean repository, with the stub git
-# failing as named, and expects the run to fail.
-check_git_failure() {
+# Runs the check with no arguments in a repository, with the stub git failing
+# as named, and expects exit 42, the stub's own status, so a fixture error
+# that fails some other way cannot pass. When given, a line of the output must
+# also appear.
+check_git_failure()
+{
   local name="$1"
   local failure="$2"
+  local repository="$3"
+  local expected_output="${4:-}"
   local status=0
-  (cd "${work}/clean" && STUB_GIT_FAIL="${failure}" STUB_GIT_ROOT="${work}/clean" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/out" 2>&1 || status="$?"
-  if [[ "${status}" -ne 0 ]]
+  (cd "${repository}" && STUB_GIT_FAIL="${failure}" STUB_GIT_ROOT="${repository}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}") >"${work}/out" 2>&1 || status="$?"
+  if [[ "${status}" -eq 42 ]] && { [[ -z "${expected_output}" ]] || grep -qF -- "${expected_output}" "${work}/out"; }
   then
     echo "PASS ${name}"
   else
-    echo "FAIL ${name}: exit 0"
+    echo "FAIL ${name}: exit ${status}, expected 42"
     sed 's/^/    /' "${work}/out"
     failures=$((failures + 1))
   fi
 }
 
-check_git_failure "a failed root lookup stops the check" root
-check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files
+check_git_failure "a failed root lookup stops the check" root "${work}/clean"
+check_git_failure "a failed git ls-files stops the check, even after part of the list" ls-files "${work}/clean"
+# git lists README.md, which breaks a rule, and then fails: the rule break is
+# still printed, and the run exits with git's status.
+check_git_failure "a failed git ls-files wins over a rule break, which is still printed" ls-files "${work}/repo" "README.md:1:"
+
+# Run with no arguments, a repository with no tracked files passes.
+mkdir -p "${work}/empty"
+git -C "${work}/empty" init --quiet
+(cd "${work}/empty" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+if [[ "${status}" -eq 0 ]]
+then
+  echo "PASS with no arguments, a repository with no tracked files passes"
+else
+  echo "FAIL with no arguments, a repository with no tracked files passes: exit ${status}"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
+
+# A rule break in a file that git lists after a clean file is still found.
+mkdir -p "${work}/later"
+git -C "${work}/later" init --quiet
+printf 'Plain text.\n' >"${work}/later/a.md"
+printf 'One idea \xe2\x80\x94 another idea.\n' >"${work}/later/z.md"
+git -C "${work}/later" add a.md z.md
+(cd "${work}/later" && "${script}" >"${work}/out" 2>&1) && status=0 || status="$?"
+if [[ "${status}" -eq 1 ]] && grep -q "z.md:1:" "${work}/out"
+then
+  echo "PASS with no arguments, a rule break in a later file is found"
+else
+  echo "FAIL with no arguments, a rule break in a later file is found: exit ${status}"
+  sed 's/^/    /' "${work}/out"
+  failures=$((failures + 1))
+fi
 
 # The check makes no temporary file: with TMPDIR where no file can be made, it
 # still scans, passes a clean tree and fails a broken one.

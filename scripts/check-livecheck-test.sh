@@ -18,7 +18,8 @@ fetch_error='{"cask":"gamendori","status":"error","messages":["curl: (7) Failed 
 
 # Feeds the input to the script on standard input and checks its exit status
 # and, when given, a line of its output.
-check() {
+check()
+{
   local name="$1"
   local input="$2"
   local expected_status="$3"

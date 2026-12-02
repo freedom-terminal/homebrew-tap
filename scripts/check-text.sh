@@ -17,7 +17,8 @@
 set -euo pipefail
 
 # Checks the named files and returns 1 when one breaks a rule or cannot be read.
-check_files() {
+check_files()
+{
   local status=0
   local readable=()
   local file
@@ -63,8 +64,11 @@ root="$(git rev-parse --show-toplevel)"
 cd "${root}"
 
 # The tracked files go straight from git into the check, with no temporary
-# file. Under pipefail the run fails when git ls-files fails, even after it
-# printed part of the list.
+# file. The run fails when git ls-files fails, even after it printed part of
+# the list. A failed listing means the scan was incomplete, so git's own
+# status wins over a rule break; the rule breaks found are still printed.
+# Without a git failure, a rule break exits 1.
+set +e
 git ls-files -z | {
   files=()
   while IFS= read -r -d '' file
@@ -73,3 +77,10 @@ git ls-files -z | {
   done
   check_files ${files[@]+"${files[@]}"}
 }
+statuses=("${PIPESTATUS[@]}")
+set -e
+if [[ "${statuses[0]}" -ne 0 ]]
+then
+  exit "${statuses[0]}"
+fi
+exit "${statuses[1]}"

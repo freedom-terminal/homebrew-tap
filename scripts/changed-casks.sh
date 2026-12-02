@@ -34,11 +34,13 @@ else
 fi
 head="${2:-HEAD}"
 
-tokens() {
+tokens()
+{
   sed -n 's|^Casks/\(.*/\)\{0,1\}\([^/]*\)\.rb$|\2|p' | sort -u
 }
 
-every_cask() {
+every_cask()
+{
   echo "changed-casks: $1, so every cask counts as changed" >&2
   git ls-tree -r --name-only "${head}" -- Casks | tokens
 }

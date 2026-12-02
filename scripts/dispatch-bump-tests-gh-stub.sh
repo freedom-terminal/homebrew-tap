@@ -15,7 +15,8 @@
 set -euo pipefail
 
 # Prints one page of workflow runs for a head commit as the REST API does.
-runs_page() {
+runs_page()
+{
   local commit="$1"
   local page="$2"
   local runs='[]'

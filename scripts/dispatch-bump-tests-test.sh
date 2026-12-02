@@ -21,7 +21,8 @@ failures=0
 
 # Prints one open pull request as JSON: number, branch, head commit, and
 # optionally the author and the repository that holds the branch.
-pr() {
+pr()
+{
   local number="$1"
   local branch="$2"
   local sha="$3"
@@ -33,7 +34,8 @@ pr() {
 
 # Runs the script with the STUB_* values visible here, then checks its exit
 # status, the recorded dispatches and, when given, a line of its output.
-run_case() {
+run_case()
+{
   local name="$1"
   local expected_status="$2"
   local expected_dispatches="$3"

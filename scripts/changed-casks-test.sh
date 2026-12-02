@@ -12,13 +12,15 @@ trap 'rm -rf "${work}"' EXIT
 repo="${work}/repo"
 failures=0
 
-git_quiet() {
+git_quiet()
+{
   git -C "${repo}" -c user.name=test -c user.email=test -c commit.gpgsign=false "$@" >/dev/null 2>&1
 }
 
 # Runs the script in a repository with the given arguments and compares the
 # tokens it prints with the expected ones.
-check() {
+check()
+{
   local name="$1"
   local directory="$2"
   local expected="$3"
@@ -133,18 +135,19 @@ check "a shallow clone with no common history treats every cask as changed" "${w
 c
 e' origin/main
 
-# A failed root lookup must stop the script, even when git printed a usable path.
+# A failed root lookup must stop the script, even when git printed a usable path,
+# with exit 42, the stub's own status, so a fixture error cannot pass.
 mkdir -p "${work}/bin"
 cp "${script%/*}/git-stub.sh" "${work}/bin/git"
 chmod +x "${work}/bin/git"
 real_git="$(command -v git)"
 status=0
 (cd "${repo}" && STUB_GIT_FAIL=root STUB_GIT_ROOT="${repo}" STUB_GIT_REAL="${real_git}" PATH="${work}/bin:${PATH}" "${script}" main) >"${work}/out" 2>&1 || status="$?"
-if [[ "${status}" -ne 0 ]]
+if [[ "${status}" -eq 42 ]]
 then
-  echo "PASS a failed root lookup stops the script"
+  echo "PASS a failed root lookup stops the script with git's status"
 else
-  echo "FAIL a failed root lookup stops the script: exit 0"
+  echo "FAIL a failed root lookup stops the script with git's status: exit ${status}, expected 42"
   sed 's/^/    /' "${work}/out"
   failures=$((failures + 1))
 fi
