@@ -1,27 +1,42 @@
 #!/bin/bash
-# Tests for lint-scripts.sh. Stubs for curl, uname and shellcheck come first
-# on PATH or are named as the shellcheck to use, so no case downloads
-# anything. Every case compares the exit status and the whole output.
+# Tests for lint-scripts.sh. Each case runs a copy of the script in its own
+# repository tree, which holds a script in a folder below scripts/, and
+# compares the exit status and the whole output.
 #
-# Usage: scripts/lint-scripts-test.sh
+# Offline, stubs for curl, uname, shasum and tar come first on PATH or a stub
+# is named as the shellcheck to use, so nothing is downloaded. With --online,
+# two more cases download the pinned release itself, as the tests workflow
+# does: a clean tree passes, and a planted finding fails the lint with that
+# finding's whole report. --online needs an Apple silicon Mac.
+#
+# The version, URL and sha256 below are written here on their own, not read
+# from lint-scripts.sh, so a change to the pin changes both files.
+#
+# Usage: scripts/lint-scripts-test.sh [--online]
 
 set -euo pipefail
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
-script="${scripts}/lint-scripts.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 failures=0
-url="https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.gz"
+asset="shellcheck-v0.12.0.darwin.aarch64.tar.gz"
+url="https://github.com/koalaman/shellcheck/releases/download/v0.12.0/${asset}"
 pinned="c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"
+dollar='$'
 
 mkdir -p "${work}/bin"
-# curl fails, or writes bytes that are not the release to its --output file.
+# curl records its arguments when STUB_CURL_LOG is set, then fails, or writes
+# bytes that are not the release to its --output file.
 cat >"${work}/bin/curl" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+if [[ -n "${STUB_CURL_LOG-}" ]]
+then
+  printf '%s\n' "$@" >"${STUB_CURL_LOG}"
+fi
 output=""
 while [[ "$#" -gt 0 ]]
 do
@@ -47,23 +62,78 @@ case "${1-}" in
   *) exit 1 ;;
 esac
 STUB
+# shasum reports the pinned sha256 when STUB_SHASUM is set, so a case can reach
+# the steps after the check; otherwise it is the real shasum.
+cat >"${work}/bin/shasum" <<'STUB'
+#!/bin/bash
+if [[ -n "${STUB_SHASUM-}" ]]
+then
+  echo "${STUB_SHASUM}  ${*: -1}"
+  exit 0
+fi
+exec /usr/bin/shasum "$@"
+STUB
+# tar fails, unpacks nothing, or unpacks the named shellcheck stub as the
+# release's binary into the folder given with -C.
+cat >"${work}/bin/tar" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+folder=""
+while [[ "$#" -gt 0 ]]
+do
+  [[ "$1" == "-C" ]] && folder="$2"
+  shift
+done
+case "${STUB_TAR:?STUB_TAR must say fail, empty or release}" in
+  fail)
+    echo "tar: the stub cannot unpack this" >&2
+    exit 1
+    ;;
+  empty) ;;
+  *)
+    mkdir -p "${folder}/shellcheck-v0.12.0"
+    cp "${STUB_TAR}" "${folder}/shellcheck-v0.12.0/shellcheck"
+    ;;
+esac
+STUB
 # A shellcheck on PATH must never run: the lint uses the pinned release or
 # the binary it is given.
 printf '#!/bin/bash\necho "shellcheck from PATH ran"\n' >"${work}/bin/shellcheck"
-# A shellcheck to name: it reports the version the case gives, and otherwise
-# records its arguments, prints one finding and fails.
+# A shellcheck to name: its --version reports STUB_VERSION or fails, and
+# otherwise it records whether SHELLCHECK_OPTS reached it and its arguments,
+# prints one finding and exits with STUB_STATUS.
 cat >"${work}/named-shellcheck" <<'STUB'
 #!/bin/bash
 if [[ "${1-}" == "--version" ]]
 then
-  printf 'ShellCheck - shell script analysis tool\nversion: %s\nlicense: GNU General Public License, version 3\n' "${STUB_VERSION:?STUB_VERSION must name the version}"
+  if [[ "${STUB_VERSION:?STUB_VERSION must name the version}" == "fail" ]]
+  then
+    echo "the stub cannot report its version" >&2
+    exit 2
+  fi
+  printf 'ShellCheck - shell script analysis tool\nversion: %s\nlicense: GNU General Public License, version 3\n' "${STUB_VERSION}"
   exit 0
 fi
-printf '%s\n' "$@" >"${STUB_LOG:?STUB_LOG must name the log}"
+{
+  echo "SHELLCHECK_OPTS ${SHELLCHECK_OPTS-unset}"
+  printf '%s\n' "$@"
+} >"${STUB_LOG:?STUB_LOG must name the log}"
 echo "a finding from the named shellcheck"
-exit 1
+exit "${STUB_STATUS:?STUB_STATUS must name the status}"
 STUB
-chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shellcheck" "${work}/named-shellcheck"
+chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bin/tar" "${work}/bin/shellcheck" "${work}/named-shellcheck"
+
+# Builds a repository tree with the lint script, a script beside it and one in
+# a folder below scripts/. In byte order they are scripts/a.sh,
+# scripts/lib/nested.sh and scripts/lint-scripts.sh.
+make_tree()
+{
+  local tree="$1"
+  mkdir -p "${tree}/scripts/lib"
+  cp "${scripts}/lint-scripts.sh" "${tree}/scripts/"
+  printf '#!/bin/bash\necho "a"\n' >"${tree}/scripts/a.sh"
+  printf '#!/bin/bash\necho "nested"\n' >"${tree}/scripts/lib/nested.sh"
+}
 
 # Writes the given lines, each a whole line, as the expected output.
 expect_output()
@@ -95,37 +165,128 @@ verdict()
   fi
 }
 
+make_tree "${work}/download-fails"
 status=0
-STUB_CURL=fail STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${script}" >"${work}/out" 2>&1 || status="$?"
+STUB_CURL=fail STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/download-fails/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
 expect_output "curl: (22) The requested URL returned error: 404" "lint-scripts: could not download ${url}"
 verdict "a failed download stops the lint" 1 "${status}"
 
+# curl gets these flags and the URL, and saves into a temporary folder given
+# by its full path, which is gone after the run.
+make_tree "${work}/curl"
 status=0
-STUB_CURL=wrong STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${script}" >"${work}/out" 2>&1 || status="$?"
-wrong="$(printf 'not the release\n' | shasum -a 256)"
+STUB_CURL=wrong STUB_CURL_LOG="${work}/curl.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/curl/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+saved="$(sed -n 8p "${work}/curl.log")"
+folder="${saved%/"${asset}"}"
+{
+  sed -n '1,7p;9,$p' "${work}/curl.log"
+  [[ "${saved}" == /*/"${asset}" ]] || echo "the download path is not a full path ending in ${asset}: ${saved}"
+  [[ ! -e "${folder}" ]] || echo "the temporary folder ${folder} is still there"
+  echo "exit ${status}"
+} >"${work}/out"
+expect_output --fail --silent --show-error --location --retry 3 --output "${url}" "exit 1"
+verdict "the download runs curl with these flags and the URL, into a temporary folder that is removed" 0 0
+
+make_tree "${work}/sha"
+status=0
+STUB_CURL=wrong STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/sha/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+wrong="$(printf 'not the release\n' | /usr/bin/shasum -a 256)"
 wrong="${wrong%% *}"
-expect_output "lint-scripts: shellcheck-v0.12.0.darwin.aarch64.tar.gz has sha256 ${wrong}, expected ${pinned}"
+expect_output "lint-scripts: ${asset} has sha256 ${wrong}, expected ${pinned}"
 verdict "a download with another sha256 stops the lint before anything runs" 1 "${status}"
 
+make_tree "${work}/tar-fails"
 status=0
-STUB_SYSTEM=Linux STUB_MACHINE=x86_64 PATH="${work}/bin:${PATH}" "${script}" >"${work}/out" 2>&1 || status="$?"
+STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR=fail STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/tar-fails/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+expect_output "tar: the stub cannot unpack this" "lint-scripts: could not unpack ${asset}"
+verdict "a release that does not unpack stops the lint" 1 "${status}"
+
+make_tree "${work}/no-binary"
+status=0
+STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR=empty STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/no-binary/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+expect_output "lint-scripts: ${asset} holds no shellcheck-v0.12.0/shellcheck"
+verdict "a release without its shellcheck binary stops the lint" 1 "${status}"
+
+# Past a matching sha256, the unpacked binary checks the scripts and decides
+# the lint.
+make_tree "${work}/unpacked"
+status=0
+STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR="${work}/named-shellcheck" STUB_VERSION=0.12.0 STUB_STATUS=1 STUB_LOG="${work}/unpacked.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/unpacked/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "the unpacked release decides the lint" 1 "${status}"
+
+make_tree "${work}/platform"
+status=0
+STUB_SYSTEM=Linux STUB_MACHINE=x86_64 PATH="${work}/bin:${PATH}" "${work}/platform/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
 expect_output "lint-scripts: no pinned shellcheck for Linux x86_64; pass the path of a shellcheck 0.12.0 binary"
 verdict "another platform needs a shellcheck binary named" 1 "${status}"
 
+make_tree "${work}/version"
 status=0
-STUB_VERSION=0.11.0 PATH="${work}/bin:${PATH}" "${script}" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+STUB_VERSION=0.11.0 PATH="${work}/bin:${PATH}" "${work}/version/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "lint-scripts: ${work}/named-shellcheck is not shellcheck 0.12.0"
 verdict "a named shellcheck of another version stops the lint" 1 "${status}"
 
-# The named shellcheck of the pinned version gets the pinned flags and every
-# script, and its findings and status are the lint's.
+make_tree "${work}/version-fails"
 status=0
-STUB_VERSION=0.12.0 STUB_LOG="${work}/arguments" PATH="${work}/bin:${PATH}" "${script}" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+STUB_VERSION=fail PATH="${work}/bin:${PATH}" "${work}/version-fails/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_output "lint-scripts: ${work}/named-shellcheck --version failed"
+verdict "a named shellcheck whose --version fails stops the lint" 1 "${status}"
+
+# The named shellcheck gets --norc, the pinned flags and every script at any
+# depth, and no SHELLCHECK_OPTS from the caller.
+make_tree "${work}/flags"
+status=0
+SHELLCHECK_OPTS="--severity=error" STUB_VERSION=0.12.0 STUB_STATUS=1 STUB_LOG="${work}/flags.log" PATH="${work}/bin:${PATH}" "${work}/flags/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "a finding from the named shellcheck"
 verdict "a named shellcheck of the pinned version decides the lint" 1 "${status}"
-(cd "${scripts}/.." && printf '%s\n' --shell=bash --enable=all --external-sources scripts/*.sh) >"${work}/expected"
-cp "${work}/arguments" "${work}/out"
-verdict "the named shellcheck gets the pinned flags and every script" 0 0
+expect_output "SHELLCHECK_OPTS unset" --norc --shell=bash --enable=all --external-sources scripts/a.sh scripts/lib/nested.sh scripts/lint-scripts.sh
+cp "${work}/flags.log" "${work}/out"
+verdict "it gets --norc, the pinned flags and every script at any depth, without SHELLCHECK_OPTS" 0 0
+
+# A shellcheck path relative to the caller's folder still names that binary
+# after the lint moves to the repository root, where the same relative path
+# names nothing.
+make_tree "${work}/relative"
+mkdir -p "${work}/elsewhere/deeper"
+status=0
+(cd "${work}/elsewhere/deeper" && STUB_VERSION=0.12.0 STUB_STATUS=1 STUB_LOG="${work}/relative.log" PATH="${work}/bin:${PATH}" "${work}/relative/scripts/lint-scripts.sh" ../../named-shellcheck) >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "a shellcheck path relative to another folder runs" 1 "${status}"
+
+make_tree "${work}/exit-status"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=3 STUB_LOG="${work}/exit-status.log" PATH="${work}/bin:${PATH}" "${work}/exit-status/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "a lint status other than 1 is the status of the script" 3 "${status}"
+
+# A script that bash -n rejects stops the lint before shellcheck runs.
+make_tree "${work}/syntax"
+printf '#!/bin/bash\nif true\nthen\n' >"${work}/syntax/scripts/lib/broken.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/syntax.log" PATH="${work}/bin:${PATH}" "${work}/syntax/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+if [[ -e "${work}/syntax.log" ]]
+then
+  echo "shellcheck ran" >>"${work}/out"
+fi
+expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
+verdict "a script that bash -n rejects stops the lint before shellcheck" 1 "${status}"
+
+if [[ "${1-}" == "--online" ]]
+then
+  make_tree "${work}/online-clean"
+  status=0
+  "${work}/online-clean/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+  expect_output
+  verdict "online: the pinned release passes a clean tree" 0 "${status}"
+
+  make_tree "${work}/online-finding"
+  printf '%s\n' '#!/bin/bash' "echo ${dollar}1" >"${work}/online-finding/scripts/lib/planted.sh"
+  status=0
+  "${work}/online-finding/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+  expect_output "" "In scripts/lib/planted.sh line 2:" "echo ${dollar}1" "     ^-- SC2086 (info): Double quote to prevent globbing and word splitting." "" "Did you mean:" "echo \"${dollar}1\"" "" "For more information:" "  https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ..."
+  verdict "online: the pinned release reports a planted finding and fails" 1 "${status}"
+fi
 
 if [[ "${failures}" -gt 0 ]]
 then
