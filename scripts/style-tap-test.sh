@@ -161,6 +161,12 @@ make_tree()
     printf 'not Markdown\n' >"${tree}/notes${extension}"
     printf 'not Markdown\n' >"${tree}/notes.${extension}.bak"
   done
+  # rubocop-md takes an extension only in small letters, so brew style does
+  # not check caps.MD as Markdown, and the script leaves these out.
+  for extension in MD LIVEMD MARKDOWN MDOWN MDWN MKD MKDN MKDOWN RONN SCD WORKBOOK
+  do
+    printf 'not Markdown to rubocop-md\n' >"${tree}/caps.${extension}"
+  done
   printf '# Inside git\n' >"${tree}/.git/notes.md"
   ln -s notes.md "${tree}/.git/linked.md"
 }
@@ -431,6 +437,56 @@ printf '# Options\n' >"${work}/deep-dash/docs/deep/-x.md"
 run_stopped "${work}/deep-dash"
 expect_output "style-tap: docs/deep/-x.md starts with -, which a command can read as an option; rename it"
 verdict "a file two folders down whose name starts with - stops the script before brew runs" 1 "${status}"
+
+# A name that is only a dot and an extension, such as .rb, .yml or .md, has
+# no extension to Ruby, so brew style sends it to neither actionlint nor
+# RuboCop's Ruby or Markdown checks: it stops the script, in every list and
+# for every Markdown extension.
+dot_alone="has nothing before its extension, so Ruby gives it no extension and brew style does not check it as that kind of file; rename it"
+dot_case=0
+for dot_name in Casks/k/.rb .github/workflows/.yml .github/workflows/.yaml docs/.md docs/.livemd docs/.markdown docs/.mdown docs/.mdwn docs/.mkd docs/.mkdn docs/.mkdown docs/.ronn docs/.scd docs/.workbook
+do
+  dot_case=$((dot_case + 1))
+  make_tree "${work}/dot-alone-${dot_case}"
+  printf 'only a dot and an extension\n' >"${work}/dot-alone-${dot_case}/${dot_name}"
+  run_stopped "${work}/dot-alone-${dot_case}"
+  expect_output "style-tap: ${dot_name} ${dot_alone}"
+  verdict "a file named ${dot_name##*/} alone stops the script before brew runs" 1 "${status}"
+done
+
+# A name that starts with a dot and has a name before its extension keeps its
+# extension, so brew style checks it like any other: these files follow -- to
+# brew style in byte order.
+make_tree "${work}/hidden"
+printf 'cask "hidden" do\nend\n' >"${work}/hidden/Casks/k/.hidden.rb"
+printf 'name: Hidden\n' >"${work}/hidden/.github/workflows/.hidden.yml"
+printf '# Hidden\n' >"${work}/hidden/docs/.hidden.md"
+run_tree "${work}/hidden"
+expect_arguments style -- Casks/a.rb Casks/a/archive/example.rb Casks/k/.hidden.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb" .github/workflows/.hidden.yml "${workflow_arguments[@]}" .github/PULL_REQUEST_TEMPLATE.md README.md docs/.hidden.md "${markdown_arguments[@]:2}"
+copy_log "${work}/hidden.log"
+verdict "a cask, a workflow and a Markdown file that start with a dot and have a name follow -- to brew style" 0 "${status}"
+
+# A cask or a workflow whose extension is in capital letters goes unchecked:
+# on a disk that ignores case, as on the macOS runners, Homebrew loads
+# Casks/k/caps.RB as a cask, and GitHub may run caps.YML as a workflow, but
+# brew style takes neither as a .rb or .yml file. Each stops the script.
+make_tree "${work}/caps-cask"
+printf 'cask "caps" do\nend\n' >"${work}/caps-cask/Casks/k/caps.RB"
+run_stopped "${work}/caps-cask"
+expect_output "style-tap: Casks/k/caps.RB is named .RB, which Homebrew can load as a cask but brew style does not check; rename it to .rb"
+verdict "a cask named .RB stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/caps-workflow"
+printf 'name: Caps\n' >"${work}/caps-workflow/.github/workflows/caps.YML"
+run_stopped "${work}/caps-workflow"
+expect_output "style-tap: .github/workflows/caps.YML is named .YML, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+verdict "a workflow named .YML stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/caps-yaml"
+printf 'name: Caps\n' >"${work}/caps-yaml/.github/workflows/caps.YAML"
+run_stopped "${work}/caps-yaml"
+expect_output "style-tap: .github/workflows/caps.YAML is named .YAML, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+verdict "a workflow named .YAML stops the script before brew runs" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the script checks the checkout it lives in.

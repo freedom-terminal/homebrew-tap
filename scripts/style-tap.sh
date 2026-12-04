@@ -20,9 +20,14 @@
 # a workflow named actionlint.yml, whose presence makes brew style skip
 # actionlint for every workflow; a symbolic link anywhere outside .git, which
 # covers a linked Casks/, .github/ or .github/workflows/ folder, links among the
-# files it looks for and links to folders on the way to them; and a file whose
-# name starts with -. The files follow --, which brew reads as
-# the end of its options. GitHub reads workflow files only directly in
+# files it looks for and links to folders on the way to them; a file whose
+# name starts with -; a file whose name is only a dot and an extension, such
+# as .rb or .md, which brew style checks as no kind of file; and a cask or a
+# workflow whose extension is in another case, such as x.RB or x.YML, which
+# Homebrew or GitHub can take as a cask or a workflow but brew style does not
+# check. A Markdown name in another case, such as x.MD, is not Markdown to
+# rubocop-md, so the script leaves it out. The files follow --, which brew
+# reads as the end of its options. GitHub reads workflow files only directly in
 # .github/workflows/, so the folders below it hold no workflows.
 #
 # For the workflow files, brew style may install or upgrade the formulae for
@@ -83,25 +88,40 @@ then
   exit 1
 fi
 
-# Reads one sorted, NUL-separated list into the array named list_items.
+# Reads one sorted, NUL-separated list into the array named list_items. A
+# name that is only a dot and an extension, such as .rb, .yml or .md, has no
+# extension to Ruby (File.extname gives ""), so brew style, which sorts the
+# files by that extension, checks it as no kind of file; such a name stops the
+# script. A name with more before its extension, such as .hidden.yml, keeps
+# its extension and is checked like any other.
 list_items=()
 read_list()
 {
   list_items=()
   local path
+  local base
   while IFS= read -r -d '' path
   do
     path="${path#./}"
-    if [[ "${path##*/}" == -* ]]
+    base="${path##*/}"
+    if [[ "${base}" == -* ]]
     then
       echo "style-tap: ${path} starts with -, which a command can read as an option; rename it" >&2
+      exit 1
+    fi
+    if [[ "${base}" == .* && "${base#.}" != *.* ]]
+    then
+      echo "style-tap: ${path} has nothing before its extension, so Ruby gives it no extension and brew style does not check it as that kind of file; rename it" >&2
       exit 1
     fi
     list_items+=("${path}")
   done <"$1"
 }
 
-if ! find Casks -type f -name '*.rb' -print0 >"${work}/found" ||
+# The casks are listed in any case, since on a disk that ignores case, as on
+# the macOS runners, Homebrew loads Casks/k/x.RB as a cask; brew style takes
+# only .rb as Ruby, so another case stops the script.
+if ! find Casks -type f -iname '*.rb' -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/casks"
 then
   echo "style-tap: could not list the casks" >&2
@@ -109,13 +129,24 @@ then
 fi
 read_list "${work}/casks"
 casks=(${list_items[@]+"${list_items[@]}"})
+for path in ${casks[@]+"${casks[@]}"}
+do
+  if [[ "${path}" != *.rb ]]
+  then
+    echo "style-tap: ${path} is named .${path##*.}, which Homebrew can load as a cask but brew style does not check; rename it to .rb" >&2
+    exit 1
+  fi
+done
 if [[ "${#casks[@]}" -eq 0 ]]
 then
   echo "style-tap: found no cask files under Casks/" >&2
   exit 1
 fi
 
-if ! find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 >"${work}/found" ||
+# The workflows are listed in any case too: GitHub may run caps.YML as a
+# workflow (its documents do not say), and brew style gives only .yml to
+# actionlint, so another case stops the script.
+if ! find .github/workflows -maxdepth 1 -type f \( -iname '*.yml' -o -iname '*.yaml' \) -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/workflows"
 then
   echo "style-tap: could not list the workflows" >&2
@@ -125,6 +156,11 @@ read_list "${work}/workflows"
 workflows=(${list_items[@]+"${list_items[@]}"})
 for path in ${workflows[@]+"${workflows[@]}"}
 do
+  if [[ "${path}" != *.yml && "${path}" != *.yaml ]]
+  then
+    echo "style-tap: ${path} is named .${path##*.}, which GitHub may run as a workflow but brew style does not check; rename it to .yml" >&2
+    exit 1
+  fi
   if [[ "${path}" == *.yaml ]]
   then
     echo "style-tap: ${path} is named .yaml; brew style checks a workflow given as a file only when it is named .yml, so rename it" >&2

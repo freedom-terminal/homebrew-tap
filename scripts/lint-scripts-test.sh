@@ -558,6 +558,26 @@ run_stopped "${work}/backup-file"
 expect_output "lint-scripts: scripts/lib/check.sh.bak does not end in .sh, so the lint would not check it; rename it to .sh"
 verdict "a file named .sh.bak under scripts/ stops the lint before anything runs" 1 "${status}"
 
+# The match is in small letters: release.SH is not named .sh either, though a
+# disk that ignores case would open it by the name release.sh.
+make_tree "${work}/caps-file"
+printf '#!/bin/bash\necho "release"\n' >"${work}/caps-file/scripts/lib/release.SH"
+run_stopped "${work}/caps-file"
+expect_output "lint-scripts: scripts/lib/release.SH does not end in .sh, so the lint would not check it; rename it to .sh"
+verdict "a file named .SH under scripts/ stops the lint before anything runs" 1 "${status}"
+
+# bash -n and shellcheck take a script by its path, whatever its name, so a
+# script whose name starts with a dot, or that is only .sh, is checked like
+# any other: both reach shellcheck in byte order.
+make_tree "${work}/hidden"
+printf '#!/bin/bash\necho "hidden"\n' >"${work}/hidden/scripts/lib/.hidden.sh"
+printf '#!/bin/bash\necho "dot"\n' >"${work}/hidden/scripts/lib/.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/hidden.log" PATH="${work}/bin:${PATH}" "${work}/hidden/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_arguments --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/.hidden.sh scripts/lib/.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+copy_log "${work}/hidden.log"
+verdict "a script whose name starts with a dot, or is only .sh, reaches shellcheck" 0 "${status}"
+
 # The lint kept in another folder, beside a scripts/ folder with nothing in it,
 # stops before anything runs: there is nothing to check.
 mkdir -p "${work}/empty/tools" "${work}/empty/scripts"
