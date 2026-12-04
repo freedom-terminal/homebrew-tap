@@ -44,7 +44,8 @@ jobs:
         run: scripts/lint-scripts.sh
 
       # brew style gets the casks, the workflow files and the Markdown files, and
-      # no script; Homebrew's own configuration decides which it inspects.
+      # no script; Homebrew's own configuration and command-line options decide
+      # what it inspects and which messages it ignores.
       - name: Check style of casks, workflows and Markdown
         run: scripts/style-tap.sh
 

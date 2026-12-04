@@ -4,10 +4,11 @@
 # workflow file (.yml directly in .github/workflows/) and every Markdown file
 # outside .git. brew style gives the .rb and Markdown files to RuboCop, the
 # casks with Homebrew's cask rules and the Markdown with its rubocop-md plugin,
-# and the workflow files to actionlint; Homebrew's RuboCop configuration then
-# decides which of the files it inspects, as it did when brew style scanned the
-# whole tap. Given only these files, it runs no shellcheck or shfmt on the
-# scripts in scripts/.
+# and the workflow files to actionlint. Homebrew's own configuration and
+# command-line options decide what brew style inspects and which messages it
+# ignores; to see the current rules, read Homebrew's .rubocop.yml and style.rb.
+# Given only these files, it runs no shellcheck or shfmt on the scripts in
+# scripts/.
 #
 # The Markdown extensions are the MARKDOWN_EXTENSIONS list of rubocop-md 3.0.0
 # (lib/rubocop/markdown/rubocop_ext.rb), the version Homebrew vendored on
@@ -24,11 +25,9 @@
 # the end of its options. GitHub reads workflow files only directly in
 # .github/workflows/, so the folders below it hold no workflows.
 #
-# For the workflow files, brew style needs actionlint and shellcheck: it uses
-# one on the PATH that brew started with that reports the version of
-# Homebrew's current formula, and otherwise the formula, which it installs
-# when it is missing and upgrades when an older version is installed. Run
-# this where that is wanted, as in the tests workflow.
+# For the workflow files, brew style may install or upgrade the formulae for
+# actionlint and shellcheck (to see when, read ensure_installed! in Homebrew's
+# formula.rb), so run this where that is wanted, as in the tests workflow.
 #
 # Usage: scripts/style-tap.sh
 

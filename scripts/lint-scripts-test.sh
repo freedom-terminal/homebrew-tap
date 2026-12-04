@@ -34,11 +34,14 @@ pinned="c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"
 dollar='$'
 
 mkdir -p "${work}/bin"
+# When STUB_CALLS is set, the curl, uname, shasum and tar stubs each add their
+# name to that file when they run, so a case can show that none of them ran.
 # curl records its arguments when STUB_CURL_LOG is set, then fails, or writes
 # bytes that are not the release to its --output file.
 cat >"${work}/bin/curl" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+[[ -z "${STUB_CALLS-}" ]] || echo "curl" >>"${STUB_CALLS}"
 if [[ -n "${STUB_CURL_LOG-}" ]]
 then
   printf '%s\n' "$@" >"${STUB_CURL_LOG}"
@@ -62,6 +65,7 @@ STUB
 # uname reports the system and machine the case gives.
 cat >"${work}/bin/uname" <<'STUB'
 #!/bin/bash
+[[ -z "${STUB_CALLS-}" ]] || echo "uname" >>"${STUB_CALLS}"
 case "${1-}" in
   -s) echo "${STUB_SYSTEM:?STUB_SYSTEM must name the system}" ;;
   -m) echo "${STUB_MACHINE:?STUB_MACHINE must name the machine}" ;;
@@ -72,6 +76,7 @@ STUB
 # the steps after the check; otherwise it is the real shasum.
 cat >"${work}/bin/shasum" <<'STUB'
 #!/bin/bash
+[[ -z "${STUB_CALLS-}" ]] || echo "shasum" >>"${STUB_CALLS}"
 if [[ -n "${STUB_SHASUM-}" ]]
 then
   echo "${STUB_SHASUM}  ${*: -1}"
@@ -84,6 +89,7 @@ STUB
 cat >"${work}/bin/tar" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+[[ -z "${STUB_CALLS-}" ]] || echo "tar" >>"${STUB_CALLS}"
 folder=""
 while [[ "$#" -gt 0 ]]
 do
@@ -358,6 +364,19 @@ STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/other-file.log" PATH="${work
 note_calls "${work}/other-file.log"
 expect_output "lint-scripts: scripts/lib/helper does not end in .sh, so the lint would not check it; rename it to .sh"
 verdict "a file under scripts/ not named .sh stops the lint before anything runs" 1 "${status}"
+
+# With no shellcheck named, a tree that must stop stops before the platform
+# check and the download: none of uname, curl, shasum or tar runs.
+make_tree "${work}/no-argument-stop"
+printf '#!/bin/bash\necho "helper"\n' >"${work}/no-argument-stop/scripts/lib/helper"
+status=0
+STUB_CALLS="${work}/no-argument-stop.calls" STUB_CURL=wrong STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/no-argument-stop/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+if [[ -e "${work}/no-argument-stop.calls" ]]
+then
+  sed 's/$/ ran/' "${work}/no-argument-stop.calls" >>"${work}/out"
+fi
+expect_output "lint-scripts: scripts/lib/helper does not end in .sh, so the lint would not check it; rename it to .sh"
+verdict "with no shellcheck named, a stop comes before the platform check and the download" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the lint checks the checkout it lives in.
