@@ -70,7 +70,7 @@ jobs:
   # A separate job, so the script that starts the tests holds no write access
   # to the repository contents or to pull requests. By decision, each bump run
   # starts the tests again on a bump pull request that the bump job opened (a
-  # pull request opened by a person is left to that person) when no tests run for its
+  # pull request opened by a person is left to a maintainer) when no tests run for its
   # head commit is waiting to start (requested, queued, waiting or pending),
   # running, or ended in success or failure, for example when every run so far
   # was cancelled, timed out or skipped: a retry of at most one start per open
