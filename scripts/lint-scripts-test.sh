@@ -31,6 +31,9 @@ failures=0
 asset="shellcheck-v0.12.0.darwin.aarch64.tar.gz"
 url="https://github.com/koalaman/shellcheck/releases/download/v0.12.0/${asset}"
 pinned="c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"
+# The sha256 of the bytes the curl stub saves in place of the release.
+wrong="$(printf 'not the release\n' | /usr/bin/shasum -a 256)"
+wrong="${wrong%% *}"
 dollar='$'
 
 mkdir -p "${work}/bin"
@@ -229,27 +232,27 @@ STUB_CURL=fail STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" 
 expect_output "curl: (22) The requested URL returned error: 404" "lint-scripts: could not download ${url}"
 verdict "a failed download stops the lint" 1 "${status}"
 
-# curl gets these flags and the URL, and saves into a temporary folder given
-# by its full path, which is gone after the run.
+# curl gets these flags and the URL and saves into a temporary folder given by
+# its full path; the sha256 line shows that the file was saved, since only a
+# saved file can give it; and the folder is gone after the run.
 make_tree "${work}/curl"
 status=0
-STUB_CURL=wrong STUB_CURL_LOG="${work}/curl.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/curl/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+STUB_CURL=wrong STUB_CURL_LOG="${work}/curl.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/curl/scripts/lint-scripts.sh" >"${work}/curl.out" 2>&1 || status="$?"
 saved="$(sed -n 8p "${work}/curl.log")"
 folder="${saved%/"${asset}"}"
 {
+  cat "${work}/curl.out"
   sed -n '1,7p;9,$p' "${work}/curl.log"
   [[ "${saved}" == /*/"${asset}" ]] || echo "the download path is not a full path ending in ${asset}: ${saved}"
   [[ ! -e "${folder}" ]] || echo "the temporary folder ${folder} is still there"
   echo "exit ${status}"
 } >"${work}/out"
-expect_output --fail --silent --show-error --location --retry 3 --output "${url}" "exit 1"
-verdict "the download runs curl with these flags and the URL, into a temporary folder that is removed" 0 0
+expect_output "lint-scripts: ${asset} has sha256 ${wrong}, expected ${pinned}" --fail --silent --show-error --location --retry 3 --output "${url}" "exit 1"
+verdict "the download runs curl with these flags and the URL, saves the file into a temporary folder, and the folder is removed" 0 0
 
 make_tree "${work}/sha"
 status=0
 STUB_CURL=wrong STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/sha/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
-wrong="$(printf 'not the release\n' | /usr/bin/shasum -a 256)"
-wrong="${wrong%% *}"
 expect_output "lint-scripts: ${asset} has sha256 ${wrong}, expected ${pinned}"
 verdict "a download with another sha256 stops the lint before anything runs" 1 "${status}"
 
@@ -327,14 +330,25 @@ note_calls "${work}/syntax.log"
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
-# A symbolic link under scripts/ stops the lint before anything runs.
+# A symbolic link under scripts/ stops the lint before anything runs, both a
+# link to a file that exists (this case) and a dangling link (the next case).
 make_tree "${work}/link"
-ln -s a.sh "${work}/link/scripts/lib/linked.sh"
+ln -s ../a.sh "${work}/link/scripts/lib/linked.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/link.log" PATH="${work}/bin:${PATH}" "${work}/link/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 note_calls "${work}/link.log"
+[[ -f "${work}/link/scripts/lib/linked.sh" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
 expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with the file"
-verdict "a symbolic link under scripts/ stops the lint before anything runs" 1 "${status}"
+verdict "a symbolic link to an existing file under scripts/ stops the lint before anything runs" 1 "${status}"
+
+make_tree "${work}/dangling"
+ln -s missing.sh "${work}/dangling/scripts/lib/dangling.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dangling.log" PATH="${work}/bin:${PATH}" "${work}/dangling/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+note_calls "${work}/dangling.log"
+[[ ! -e "${work}/dangling/scripts/lib/dangling.sh" ]] || echo "the fixture link is not dangling" >>"${work}/out"
+expect_output "lint-scripts: scripts/lib/dangling.sh is a symbolic link; replace it with the file"
+verdict "a dangling symbolic link under scripts/ stops the lint before anything runs" 1 "${status}"
 
 # A script whose name starts with - stops the lint before anything runs.
 make_tree "${work}/dash"

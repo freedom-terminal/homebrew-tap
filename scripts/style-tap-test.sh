@@ -164,23 +164,35 @@ run_stopped "${work}/no-workflows"
 expect_output "style-tap: found no workflow files in .github/workflows/"
 verdict "no workflow file stops the script before brew runs" 1 "${status}"
 
+# A symbolic link stops the script before brew runs, both a link to a file
+# that exists (this case and the next two) and a dangling link (the fourth).
 make_tree "${work}/cask-link"
-ln -s a.rb "${work}/cask-link/Casks/k/linked.rb"
+ln -s ../a.rb "${work}/cask-link/Casks/k/linked.rb"
 run_stopped "${work}/cask-link"
+[[ -f "${work}/cask-link/Casks/k/linked.rb" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
 expect_output "style-tap: Casks/k/linked.rb is a symbolic link; replace it with what it points to"
-verdict "a symbolic link under Casks/ stops the script before brew runs" 1 "${status}"
+verdict "a symbolic link to an existing file under Casks/ stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/workflow-link"
 ln -s tests.yml "${work}/workflow-link/.github/workflows/linked.yml"
 run_stopped "${work}/workflow-link"
+[[ -f "${work}/workflow-link/.github/workflows/linked.yml" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
 expect_output "style-tap: .github/workflows/linked.yml is a symbolic link; replace it with what it points to"
 verdict "a symbolic link in .github/workflows/ stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/markdown-link"
 ln -s ../README.md "${work}/markdown-link/docs/linked.md"
 run_stopped "${work}/markdown-link"
+[[ -f "${work}/markdown-link/docs/linked.md" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
 expect_output "style-tap: docs/linked.md is a symbolic link; replace it with what it points to"
 verdict "a symbolic link with a Markdown name stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/dangling-link"
+ln -s missing.rb "${work}/dangling-link/Casks/k/dangling.rb"
+run_stopped "${work}/dangling-link"
+[[ ! -e "${work}/dangling-link/Casks/k/dangling.rb" ]] || echo "the fixture link is not dangling" >>"${work}/out"
+expect_output "style-tap: Casks/k/dangling.rb is a symbolic link; replace it with what it points to"
+verdict "a dangling symbolic link under Casks/ stops the script before brew runs" 1 "${status}"
 
 # .github linked to another folder: find would list the workflows through the
 # link and brew style would drop them, so the link stops the script.
