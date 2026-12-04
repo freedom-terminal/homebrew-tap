@@ -3,11 +3,12 @@
 # repository tree, which holds a script in a folder below scripts/, and
 # compares the exit status and the whole output.
 #
-# Offline, stubs for curl, uname, shasum and tar come first on PATH or a stub
-# is named as the shellcheck to use, so nothing is downloaded. With --online,
-# one more case downloads the pinned release itself, as the tests workflow
-# does, and lints a tree of clean scripts and one planted finding: the lint
-# fails with that finding's whole report and nothing for the clean scripts.
+# Offline, stubs for curl, uname, shasum and tar (and in one case mktemp) come
+# first on PATH or a stub is named as the shellcheck to use, so nothing is
+# downloaded. With --online, one more case downloads the pinned release
+# itself, as the tests workflow does, and lints a tree of clean scripts and one
+# planted finding: the lint fails with that finding's whole report and nothing
+# for the clean scripts.
 # One run serves both: the tests workflow's own lint step is the run on a
 # clean tree that must pass, so a second download would prove nothing more.
 # --online needs an Apple silicon Mac.
@@ -23,6 +24,10 @@ set -euo pipefail
 unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
+# Every run sorts in a locale whose order is not byte order (a capital letter
+# sorts among the small ones), so a list the lint sorts without LC_ALL=C comes
+# out in another order, whatever locale the caller has.
+export LC_ALL=en_US.UTF-8
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
@@ -36,7 +41,7 @@ wrong="$(printf 'not the release\n' | /usr/bin/shasum -a 256)"
 wrong="${wrong%% *}"
 dollar='$'
 
-mkdir -p "${work}/bin"
+mkdir -p "${work}/bin" "${work}/temp-bin"
 # When STUB_CALLS is set, the curl, uname, shasum and tar stubs each add their
 # name to that file when they run, so a case can show that none of them ran.
 # curl records its arguments when STUB_CURL_LOG is set, then fails, or writes
@@ -87,8 +92,9 @@ then
 fi
 exec /usr/bin/shasum "$@"
 STUB
-# tar fails, unpacks nothing, or unpacks the named shellcheck stub as the
-# release's binary into the folder given with -C.
+# tar fails, unpacks nothing, unpacks a folder where the release's binary
+# belongs, or unpacks the named shellcheck stub as the release's binary into
+# the folder given with -C.
 cat >"${work}/bin/tar" <<'STUB'
 #!/bin/bash
 set -euo pipefail
@@ -99,12 +105,15 @@ do
   [[ "$1" == "-C" ]] && folder="$2"
   shift
 done
-case "${STUB_TAR:?STUB_TAR must say fail, empty or release}" in
+case "${STUB_TAR:?STUB_TAR must say fail, empty, folder or release}" in
   fail)
     echo "tar: the stub cannot unpack this" >&2
     exit 1
     ;;
   empty) ;;
+  folder)
+    mkdir -p "${folder}/shellcheck-v0.12.0/shellcheck"
+    ;;
   *)
     mkdir -p "${folder}/shellcheck-v0.12.0"
     cp "${STUB_TAR}" "${folder}/shellcheck-v0.12.0/shellcheck"
@@ -142,17 +151,29 @@ fi
 echo "a finding from the named shellcheck"
 exit "${STUB_STATUS:?STUB_STATUS must name the status}"
 STUB
-chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bin/tar" "${work}/bin/shellcheck" "${work}/named-shellcheck"
+# A mktemp, for the cases that put it first on PATH, that makes the folder
+# STUB_TEMP names, notes that it did beside it, and prints the folder's name.
+cat >"${work}/temp-bin/mktemp" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+mkdir "${STUB_TEMP:?STUB_TEMP must name the folder}"
+: >"${STUB_TEMP}.made"
+echo "${STUB_TEMP}"
+STUB
+chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bin/tar" "${work}/bin/shellcheck" "${work}/named-shellcheck" "${work}/temp-bin/mktemp"
 
-# Builds a repository tree with the lint script, a script beside it, one in a
-# folder below scripts/, one whose name holds a newline and one whose name
-# holds a space. In byte order they are scripts/a.sh, scripts/lib/nested.sh,
-# scripts/lint-scripts.sh, scripts/new<newline>line.sh and scripts/with space.sh.
+# Builds a repository tree with the lint script, scripts beside it, one of them
+# with a capital letter, one in a folder below scripts/, one whose name holds a
+# newline and one whose name holds a space. In byte order, which puts the
+# capital letter first, they are scripts/Upper.sh, scripts/a.sh,
+# scripts/lib/nested.sh, scripts/lint-scripts.sh, scripts/new<newline>line.sh
+# and scripts/with space.sh.
 make_tree()
 {
   local tree="$1"
   mkdir -p "${tree}/scripts/lib"
   cp "${scripts}/lint-scripts.sh" "${tree}/scripts/"
+  printf '#!/bin/bash\necho "upper"\n' >"${tree}/scripts/Upper.sh"
   printf '#!/bin/bash\necho "a"\n' >"${tree}/scripts/a.sh"
   printf '#!/bin/bash\necho "nested"\n' >"${tree}/scripts/lib/nested.sh"
   printf '#!/bin/bash\necho "newline"\n' >"${tree}/scripts/new"$'\n'"line.sh"
@@ -224,7 +245,26 @@ verdict()
   fi
 }
 
-tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/a.sh scripts/lib/nested.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
+# Runs the lint in the named tree with no shellcheck named, on an Apple silicon
+# Mac, with every stub ready to carry the download through to an unpacked
+# binary, the named shellcheck. The output gets a line for each run of uname,
+# curl, shasum or tar and for each call the binary got, so a stop placed after
+# the platform check, the download or the version check shows. Any arguments
+# after the tree go before the script, as with env. Sets status.
+run_stopped()
+{
+  local tree="$1"
+  shift
+  status=0
+  STUB_CALLS="${tree}.calls" STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR="${work}/named-shellcheck" STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${tree}.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "$@" "${tree}/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+  if [[ -e "${tree}.calls" ]]
+  then
+    sed 's/$/ ran/' "${tree}.calls" >>"${work}/out"
+  fi
+  note_calls "${tree}.log"
+}
+
+tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/nested.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
 
 make_tree "${work}/download-fails"
 status=0
@@ -268,6 +308,12 @@ STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR=empty STUB_SYSTEM=Darwin STUB_M
 expect_output "lint-scripts: ${asset} holds no shellcheck-v0.12.0/shellcheck"
 verdict "a release without its shellcheck binary stops the lint" 1 "${status}"
 
+make_tree "${work}/binary-folder"
+status=0
+STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR=folder STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/binary-folder/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+expect_output "lint-scripts: ${asset} holds no shellcheck-v0.12.0/shellcheck"
+verdict "a release with a folder where its shellcheck binary belongs stops the lint" 1 "${status}"
+
 # Past a matching sha256, the unpacked binary checks the scripts and decides
 # the lint.
 make_tree "${work}/unpacked"
@@ -276,17 +322,51 @@ STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR="${work}/named-shellcheck" STUB
 expect_output "a finding from the named shellcheck"
 verdict "the unpacked release decides the lint" 1 "${status}"
 
-make_tree "${work}/platform"
+# mktemp may name its folder relative to the caller's folder, as GNU mktemp
+# does for a relative TMPDIR (the mktemp of macOS always gives a full path).
+# Here that name holds a space. The lint still finds the folder after it moves
+# to the repository root, and removes it after the run.
+make_tree "${work}/relative-temp"
+mkdir -p "${work}/caller/temp dir"
 status=0
-STUB_SYSTEM=Linux STUB_MACHINE=x86_64 PATH="${work}/bin:${PATH}" "${work}/platform/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
-expect_output "lint-scripts: no pinned shellcheck for Linux x86_64; pass the path of a shellcheck 0.12.0 binary"
-verdict "another platform needs a shellcheck binary named" 1 "${status}"
+(cd "${work}/caller" && STUB_TEMP="temp dir/tmp.relative" STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR="${work}/named-shellcheck" STUB_VERSION=0.12.0 STUB_STATUS=1 STUB_LOG="${work}/relative-temp.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/temp-bin:${work}/bin:${PATH}" "${work}/relative-temp/scripts/lint-scripts.sh") >"${work}/out" 2>&1 || status="$?"
+[[ -e "${work}/caller/temp dir/tmp.relative.made" ]] || echo "mktemp did not make the folder" >>"${work}/out"
+[[ ! -e "${work}/caller/temp dir/tmp.relative" ]] || echo "the temporary folder is still there" >>"${work}/out"
+expect_output "a finding from the named shellcheck"
+verdict "a temporary folder named relative to the caller's folder is found after the move to the root, and removed" 1 "${status}"
+
+# Only an Apple silicon Mac gets the pinned download. A Mac with another
+# machine and another system with arm64 each stop after uname, before any
+# download.
+make_tree "${work}/intel-mac"
+run_stopped "${work}/intel-mac" env STUB_MACHINE=x86_64
+expect_output "lint-scripts: no pinned shellcheck for Darwin x86_64; pass the path of a shellcheck 0.12.0 binary" "uname ran" "uname ran"
+verdict "a Mac with another machine needs a shellcheck binary named, and nothing is downloaded" 1 "${status}"
+
+make_tree "${work}/arm-linux"
+run_stopped "${work}/arm-linux" env STUB_SYSTEM=Linux
+expect_output "lint-scripts: no pinned shellcheck for Linux arm64; pass the path of a shellcheck 0.12.0 binary" "uname ran" "uname ran"
+verdict "another system with arm64 needs a shellcheck binary named, and nothing is downloaded" 1 "${status}"
 
 make_tree "${work}/version"
 status=0
 STUB_VERSION=0.11.0 STUB_LOG="${work}/version.log" PATH="${work}/bin:${PATH}" "${work}/version/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "lint-scripts: ${work}/named-shellcheck is not shellcheck 0.12.0"
 verdict "a named shellcheck of another version stops the lint" 1 "${status}"
+
+# The version line must be the whole line: one that goes on past 0.12.0, or
+# one that only ends with version: 0.12.0, does not pass.
+make_tree "${work}/version-longer"
+status=0
+STUB_VERSION=0.12.0.1 STUB_LOG="${work}/version-longer.log" PATH="${work}/bin:${PATH}" "${work}/version-longer/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_output "lint-scripts: ${work}/named-shellcheck is not shellcheck 0.12.0"
+verdict "a named shellcheck whose version goes on past 0.12.0 stops the lint" 1 "${status}"
+
+make_tree "${work}/version-inside"
+status=0
+STUB_VERSION="0.11.0, not version: 0.12.0" STUB_LOG="${work}/version-inside.log" PATH="${work}/bin:${PATH}" "${work}/version-inside/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_output "lint-scripts: ${work}/named-shellcheck is not shellcheck 0.12.0"
+verdict "a named shellcheck whose version line only ends with version: 0.12.0 stops the lint" 1 "${status}"
 
 make_tree "${work}/version-fails"
 status=0
@@ -321,12 +401,13 @@ STUB_VERSION=0.12.0 STUB_STATUS=3 STUB_LOG="${work}/exit-status.log" PATH="${wor
 expect_output "a finding from the named shellcheck"
 verdict "a lint status other than 1 is the status of the script" 3 "${status}"
 
+# Each stop below runs with no shellcheck named and every stub ready, so the
+# stop must come before the platform check, the download and the binary.
+
 # A script that bash -n rejects stops the lint before anything runs.
 make_tree "${work}/syntax"
 printf '#!/bin/bash\nif true\nthen\n' >"${work}/syntax/scripts/lib/broken.sh"
-status=0
-STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/syntax.log" PATH="${work}/bin:${PATH}" "${work}/syntax/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-note_calls "${work}/syntax.log"
+run_stopped "${work}/syntax"
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
@@ -334,18 +415,14 @@ verdict "a script that bash -n rejects stops the lint before anything runs" 1 "$
 # link to a file that exists (this case) and a dangling link (the next case).
 make_tree "${work}/link"
 ln -s ../a.sh "${work}/link/scripts/lib/linked.sh"
-status=0
-STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/link.log" PATH="${work}/bin:${PATH}" "${work}/link/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-note_calls "${work}/link.log"
+run_stopped "${work}/link"
 [[ -f "${work}/link/scripts/lib/linked.sh" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
 expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with the file"
 verdict "a symbolic link to an existing file under scripts/ stops the lint before anything runs" 1 "${status}"
 
 make_tree "${work}/dangling"
 ln -s missing.sh "${work}/dangling/scripts/lib/dangling.sh"
-status=0
-STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dangling.log" PATH="${work}/bin:${PATH}" "${work}/dangling/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-note_calls "${work}/dangling.log"
+run_stopped "${work}/dangling"
 [[ ! -e "${work}/dangling/scripts/lib/dangling.sh" ]] || echo "the fixture link is not dangling" >>"${work}/out"
 expect_output "lint-scripts: scripts/lib/dangling.sh is a symbolic link; replace it with the file"
 verdict "a dangling symbolic link under scripts/ stops the lint before anything runs" 1 "${status}"
@@ -353,9 +430,7 @@ verdict "a dangling symbolic link under scripts/ stops the lint before anything 
 # A script whose name starts with - stops the lint before anything runs.
 make_tree "${work}/dash"
 printf '#!/bin/bash\necho "dash"\n' >"${work}/dash/scripts/lib/-x.sh"
-status=0
-STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dash.log" PATH="${work}/bin:${PATH}" "${work}/dash/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-note_calls "${work}/dash.log"
+run_stopped "${work}/dash"
 expect_output "lint-scripts: scripts/lib/-x.sh starts with -, which a command can read as an option; rename it"
 verdict "a script whose name starts with - stops the lint before anything runs" 1 "${status}"
 
@@ -363,9 +438,7 @@ verdict "a script whose name starts with - stops the lint before anything runs" 
 make_tree "${work}/linked-folder"
 mv "${work}/linked-folder/scripts" "${work}/linked-folder/real-scripts"
 ln -s real-scripts "${work}/linked-folder/scripts"
-status=0
-STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/linked-folder.log" PATH="${work}/bin:${PATH}" "${work}/linked-folder/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-note_calls "${work}/linked-folder.log"
+run_stopped "${work}/linked-folder"
 expect_output "lint-scripts: scripts is a symbolic link; replace it with the folder"
 verdict "scripts/ linked to another folder stops the lint before anything runs" 1 "${status}"
 
@@ -373,24 +446,23 @@ verdict "scripts/ linked to another folder stops the lint before anything runs" 
 # runs, so every file under scripts/ is checked.
 make_tree "${work}/other-file"
 printf '#!/bin/bash\necho "helper"\n' >"${work}/other-file/scripts/lib/helper"
-status=0
-STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/other-file.log" PATH="${work}/bin:${PATH}" "${work}/other-file/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-note_calls "${work}/other-file.log"
+run_stopped "${work}/other-file"
 expect_output "lint-scripts: scripts/lib/helper does not end in .sh, so the lint would not check it; rename it to .sh"
 verdict "a file under scripts/ not named .sh stops the lint before anything runs" 1 "${status}"
 
-# With no shellcheck named, a tree that must stop stops before the platform
-# check and the download: none of uname, curl, shasum or tar runs.
-make_tree "${work}/no-argument-stop"
-printf '#!/bin/bash\necho "helper"\n' >"${work}/no-argument-stop/scripts/lib/helper"
+# The lint kept in another folder, beside a scripts/ folder with nothing in it,
+# stops before anything runs: there is nothing to check.
+mkdir -p "${work}/empty/tools" "${work}/empty/scripts"
+cp "${scripts}/lint-scripts.sh" "${work}/empty/tools/"
 status=0
-STUB_CALLS="${work}/no-argument-stop.calls" STUB_CURL=wrong STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/no-argument-stop/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
-if [[ -e "${work}/no-argument-stop.calls" ]]
+STUB_CALLS="${work}/empty.calls" STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR="${work}/named-shellcheck" STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/empty.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/empty/tools/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+if [[ -e "${work}/empty.calls" ]]
 then
-  sed 's/$/ ran/' "${work}/no-argument-stop.calls" >>"${work}/out"
+  sed 's/$/ ran/' "${work}/empty.calls" >>"${work}/out"
 fi
-expect_output "lint-scripts: scripts/lib/helper does not end in .sh, so the lint would not check it; rename it to .sh"
-verdict "with no shellcheck named, a stop comes before the platform check and the download" 1 "${status}"
+note_calls "${work}/empty.log"
+expect_output "lint-scripts: found no scripts under scripts/"
+verdict "a scripts/ folder with no scripts stops the lint before anything runs" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the lint checks the checkout it lives in.

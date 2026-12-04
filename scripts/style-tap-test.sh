@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests for style-tap.sh. Each case runs a copy of the script in its own
-# repository tree with a stub brew first on PATH that records its arguments,
-# and compares the exit status and the whole output.
+# repository tree with a stub brew first on PATH that records its arguments
+# (and in one case a stub mktemp before it), and compares the exit status and
+# the whole output.
 #
 # Usage: scripts/style-tap-test.sh
 
@@ -11,13 +12,17 @@ set -euo pipefail
 unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
+# Every run sorts in a locale whose order is not byte order (a capital letter
+# sorts among the small ones), so a list the script sorts without LC_ALL=C
+# comes out in another order, whatever locale the caller has.
+export LC_ALL=en_US.UTF-8
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 failures=0
 
-mkdir -p "${work}/bin"
+mkdir -p "${work}/bin" "${work}/temp-bin"
 # brew writes how many arguments it got, then each argument followed by a NUL,
 # so a space or a newline inside a name cannot pass for two arguments.
 cat >"${work}/bin/brew" <<'STUB'
@@ -30,10 +35,23 @@ exit "${STUB_STATUS:-0}"
 STUB
 chmod +x "${work}/bin/brew"
 
+# A mktemp, for the cases that put it first on PATH, that makes the folder
+# STUB_TEMP names, notes that it did beside it, and prints the folder's name.
+cat >"${work}/temp-bin/mktemp" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+mkdir "${STUB_TEMP:?STUB_TEMP must name the folder}"
+: >"${STUB_TEMP}.made"
+echo "${STUB_TEMP}"
+STUB
+chmod +x "${work}/temp-bin/mktemp"
+
 # Builds a tree with casks at the top of Casks/ and in a folder below it, one
-# with a space in its name, a workflow, a file below .github/workflows/ that is
-# no workflow, Markdown files under several of rubocop-md's extensions, one
-# with a newline in its name, and Markdown inside .git.
+# with a space in its name, a file under Casks/ that is no cask, three
+# workflows, a file in .github/workflows/ that is no workflow and one below it,
+# Markdown files under each of rubocop-md's extensions, one with a newline in
+# its name, and Markdown and a symbolic link inside .git. Each list holds a
+# name with a capital letter, which byte order puts before the small letters.
 make_tree()
 {
   local tree="$1"
@@ -41,15 +59,25 @@ make_tree()
   cp "${scripts}/style-tap.sh" "${tree}/scripts/"
   printf 'cask "a" do\nend\n' >"${tree}/Casks/a.rb"
   printf 'cask "koegaki" do\nend\n' >"${tree}/Casks/k/koegaki.rb"
+  printf 'cask "upper" do\nend\n' >"${tree}/Casks/k/Upper.rb"
   printf 'cask "spaced" do\nend\n' >"${tree}/Casks/k/with space.rb"
+  printf 'not a cask\n' >"${tree}/Casks/k/notes.txt"
+  printf 'name: Bump\n' >"${tree}/.github/workflows/bump.yml"
   printf 'name: Tests\n' >"${tree}/.github/workflows/tests.yml"
+  printf 'name: Upper\n' >"${tree}/.github/workflows/Upper.yml"
+  printf 'not a workflow\n' >"${tree}/.github/workflows/notes.txt"
   printf 'not: a workflow\n' >"${tree}/.github/workflows/sub/notes.yml"
   printf '# Readme\n' >"${tree}/README.md"
   printf '# Spec\n' >"${tree}/docs/spec.md"
   printf '# Two lines\n' >"${tree}/docs/new"$'\n'"line.md"
-  printf '# Notes\n' >"${tree}/notes.markdown"
   printf '# Guide\n' >"${tree}/guide.mkd"
+  local extension
+  for extension in livemd markdown mdown mdwn mkdn mkdown ronn scd workbook
+  do
+    printf '# Notes\n' >"${tree}/notes.${extension}"
+  done
   printf '# Inside git\n' >"${tree}/.git/notes.md"
+  ln -s notes.md "${tree}/.git/linked.md"
 }
 
 # Writes the given lines, each a whole line, as the expected output.
@@ -125,7 +153,7 @@ run_stopped()
   fi
 }
 
-full_arguments=(style -- Casks/a.rb Casks/k/koegaki.rb "Casks/k/with space.rb" .github/workflows/tests.yml README.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.markdown)
+full_arguments=(style -- Casks/a.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb" .github/workflows/Upper.yml .github/workflows/bump.yml .github/workflows/tests.yml README.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 
 make_tree "${work}/full"
 run_tree "${work}/full"
@@ -133,7 +161,15 @@ expect_output
 verdict "brew style runs quietly on the tree" 0 "${status}"
 expect_arguments "${full_arguments[@]}"
 copy_log "${work}/full.log"
-verdict "every cask at any depth, every workflow and every Markdown file outside .git follow -- to brew style, each one argument" 0 0
+verdict "every cask at any depth, every workflow and every Markdown file outside .git follow -- to brew style, each one argument, in byte order" 0 0
+
+# The temporary folder the script makes is gone after the run.
+make_tree "${work}/cleanup"
+run_tree "${work}/cleanup" env PATH="${work}/temp-bin:${work}/bin:${PATH}" STUB_TEMP="${work}/cleanup-temp"
+[[ -e "${work}/cleanup-temp.made" ]] || echo "mktemp did not make the folder" >>"${work}/out"
+[[ ! -e "${work}/cleanup-temp" ]] || echo "the temporary folder ${work}/cleanup-temp is still there" >>"${work}/out"
+expect_output
+verdict "the temporary folder is removed after the run" 0 "${status}"
 
 make_tree "${work}/status"
 run_tree "${work}/status" env STUB_STATUS=3
@@ -153,16 +189,16 @@ expect_output "style-tap: .github/workflows/actionlint.yml makes brew style skip
 verdict "a workflow named actionlint.yml stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/no-casks"
-rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/with space.rb"
+rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/Upper.rb" "${work}/no-casks/Casks/k/with space.rb"
 run_stopped "${work}/no-casks"
 expect_output "style-tap: found no cask files under Casks/"
-verdict "no cask file stops the script before brew runs" 1 "${status}"
+verdict "no cask file stops the script before brew runs, though another file is under Casks/" 1 "${status}"
 
 make_tree "${work}/no-workflows"
-rm "${work}/no-workflows/.github/workflows/tests.yml"
+rm "${work}/no-workflows/.github/workflows/bump.yml" "${work}/no-workflows/.github/workflows/tests.yml" "${work}/no-workflows/.github/workflows/Upper.yml"
 run_stopped "${work}/no-workflows"
 expect_output "style-tap: found no workflow files in .github/workflows/"
-verdict "no workflow file stops the script before brew runs" 1 "${status}"
+verdict "no workflow file stops the script before brew runs, though another file is in .github/workflows/" 1 "${status}"
 
 # A symbolic link stops the script before brew runs, both a link to a file
 # that exists (this case and the next two) and a dangling link (the fourth).
@@ -216,6 +252,15 @@ printf '# Options\n' >"${work}/dash/--except-cops=Cask,notes.md"
 run_stopped "${work}/dash"
 expect_output "style-tap: --except-cops=Cask,notes.md starts with -, which a command can read as an option; rename it"
 verdict "a file whose name starts with - stops the script before brew runs" 1 "${status}"
+
+# The name, not the path, decides: a file two folders down whose name starts
+# with - stops the script as well.
+make_tree "${work}/deep-dash"
+mkdir -p "${work}/deep-dash/docs/deep"
+printf '# Options\n' >"${work}/deep-dash/docs/deep/-x.md"
+run_stopped "${work}/deep-dash"
+expect_output "style-tap: docs/deep/-x.md starts with -, which a command can read as an option; rename it"
+verdict "a file two folders down whose name starts with - stops the script before brew runs" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the script checks the checkout it lives in.
