@@ -46,18 +46,23 @@ echo "${STUB_TEMP}"
 STUB
 chmod +x "${work}/temp-bin/mktemp"
 
-# Builds a tree with casks at the top of Casks/ and in a folder below it, one
-# with a space in its name, a file under Casks/ that is no cask, three
-# workflows, a file in .github/workflows/ that is no workflow and one below it,
-# Markdown files under each of rubocop-md's extensions, one with a newline in
-# its name, and Markdown and a symbolic link inside .git. Each list holds a
-# name with a capital letter, which byte order puts before the small letters.
+# The Markdown files a tree holds outside .git: one under each of rubocop-md's
+# extensions, one with a newline in its name and one three folders down.
+markdown_files=(README.md docs/spec.md "docs/new"$'\n'"line.md" docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+
+# Builds a tree with casks at the top of Casks/, in a folder below it and three
+# folders down, one with a space in its name, a file under Casks/ that is no
+# cask, three workflows, a file in .github/workflows/ that is no workflow and
+# one below it, the Markdown files above, an empty folder named like each kind
+# of file, and Markdown and a symbolic link inside .git. Each list holds a name
+# with a capital letter, which byte order puts before the small letters.
 make_tree()
 {
   local tree="$1"
-  mkdir -p "${tree}/scripts" "${tree}/Casks/k" "${tree}/.github/workflows/sub" "${tree}/docs" "${tree}/.git"
+  mkdir -p "${tree}/scripts" "${tree}/Casks/k/folder.rb" "${tree}/Casks/a/archive" "${tree}/.github/workflows/sub" "${tree}/.github/workflows/folder.yml" "${tree}/docs/guides/deep" "${tree}/docs/folder.md" "${tree}/.git"
   cp "${scripts}/style-tap.sh" "${tree}/scripts/"
   printf 'cask "a" do\nend\n' >"${tree}/Casks/a.rb"
+  printf 'cask "example" do\nend\n' >"${tree}/Casks/a/archive/example.rb"
   printf 'cask "koegaki" do\nend\n' >"${tree}/Casks/k/koegaki.rb"
   printf 'cask "upper" do\nend\n' >"${tree}/Casks/k/Upper.rb"
   printf 'cask "spaced" do\nend\n' >"${tree}/Casks/k/with space.rb"
@@ -67,14 +72,10 @@ make_tree()
   printf 'name: Upper\n' >"${tree}/.github/workflows/Upper.yml"
   printf 'not a workflow\n' >"${tree}/.github/workflows/notes.txt"
   printf 'not: a workflow\n' >"${tree}/.github/workflows/sub/notes.yml"
-  printf '# Readme\n' >"${tree}/README.md"
-  printf '# Spec\n' >"${tree}/docs/spec.md"
-  printf '# Two lines\n' >"${tree}/docs/new"$'\n'"line.md"
-  printf '# Guide\n' >"${tree}/guide.mkd"
-  local extension
-  for extension in livemd markdown mdown mdwn mkdn mkdown ronn scd workbook
+  local path
+  for path in "${markdown_files[@]}"
   do
-    printf '# Notes\n' >"${tree}/notes.${extension}"
+    printf '# Notes\n' >"${tree}/${path}"
   done
   printf '# Inside git\n' >"${tree}/.git/notes.md"
   ln -s notes.md "${tree}/.git/linked.md"
@@ -153,7 +154,11 @@ run_stopped()
   fi
 }
 
-full_arguments=(style -- Casks/a.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb" .github/workflows/Upper.yml .github/workflows/bump.yml .github/workflows/tests.yml README.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+# What brew style gets for a whole tree, list by list, in byte order.
+cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb")
+workflow_arguments=(.github/workflows/Upper.yml .github/workflows/bump.yml .github/workflows/tests.yml)
+markdown_arguments=(README.md docs/guides/deep/page.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+full_arguments=(style -- "${cask_arguments[@]}" "${workflow_arguments[@]}" "${markdown_arguments[@]}")
 
 make_tree "${work}/full"
 run_tree "${work}/full"
@@ -162,6 +167,20 @@ verdict "brew style runs quietly on the tree" 0 "${status}"
 expect_arguments "${full_arguments[@]}"
 copy_log "${work}/full.log"
 verdict "every cask at any depth, every workflow and every Markdown file outside .git follow -- to brew style, each one argument, in byte order" 0 0
+
+# A tap with no Markdown file outside .git: brew style gets the casks and the
+# workflows alone.
+make_tree "${work}/no-markdown"
+for path in "${markdown_files[@]}"
+do
+  rm "${work}/no-markdown/${path}"
+done
+run_tree "${work}/no-markdown"
+expect_output
+verdict "with no Markdown file, brew style runs quietly" 0 "${status}"
+expect_arguments style -- "${cask_arguments[@]}" "${workflow_arguments[@]}"
+copy_log "${work}/no-markdown.log"
+verdict "with no Markdown file, the casks and the workflows follow -- to brew style" 0 0
 
 # The temporary folder the script makes is gone after the run.
 make_tree "${work}/cleanup"
@@ -189,7 +208,7 @@ expect_output "style-tap: .github/workflows/actionlint.yml makes brew style skip
 verdict "a workflow named actionlint.yml stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/no-casks"
-rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/Upper.rb" "${work}/no-casks/Casks/k/with space.rb"
+rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/a/archive/example.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/Upper.rb" "${work}/no-casks/Casks/k/with space.rb"
 run_stopped "${work}/no-casks"
 expect_output "style-tap: found no cask files under Casks/"
 verdict "no cask file stops the script before brew runs, though another file is under Casks/" 1 "${status}"
@@ -200,8 +219,9 @@ run_stopped "${work}/no-workflows"
 expect_output "style-tap: found no workflow files in .github/workflows/"
 verdict "no workflow file stops the script before brew runs, though another file is in .github/workflows/" 1 "${status}"
 
-# A symbolic link stops the script before brew runs, both a link to a file
-# that exists (this case and the next two) and a dangling link (the fourth).
+# A symbolic link stops the script before brew runs: a link to a file that
+# exists (this case and the next two), a dangling link (the fourth) and a link
+# to a folder (the fifth).
 make_tree "${work}/cask-link"
 ln -s ../a.rb "${work}/cask-link/Casks/k/linked.rb"
 run_stopped "${work}/cask-link"
@@ -229,6 +249,15 @@ run_stopped "${work}/dangling-link"
 [[ ! -e "${work}/dangling-link/Casks/k/dangling.rb" ]] || echo "the fixture link is not dangling" >>"${work}/out"
 expect_output "style-tap: Casks/k/dangling.rb is a symbolic link; replace it with what it points to"
 verdict "a dangling symbolic link under Casks/ stops the script before brew runs" 1 "${status}"
+
+# This link sits three folders down and its name matches no cask, workflow or
+# Markdown name.
+make_tree "${work}/folder-link"
+ln -s ../../k "${work}/folder-link/Casks/a/archive/shared"
+run_stopped "${work}/folder-link"
+[[ -d "${work}/folder-link/Casks/a/archive/shared" ]] || echo "the fixture link does not reach a folder" >>"${work}/out"
+expect_output "style-tap: Casks/a/archive/shared is a symbolic link; replace it with what it points to"
+verdict "a link to a folder three folders down, its name matching no pattern, stops the script before brew runs" 1 "${status}"
 
 # .github linked to another folder: find would list the workflows through the
 # link and brew style would drop them, so the link stops the script.

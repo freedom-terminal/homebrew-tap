@@ -163,19 +163,21 @@ STUB
 chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bin/tar" "${work}/bin/shellcheck" "${work}/named-shellcheck" "${work}/temp-bin/mktemp"
 
 # Builds a repository tree with the lint script, scripts beside it, one of them
-# with a capital letter, one in a folder below scripts/, one whose name holds a
-# newline and one whose name holds a space. In byte order, which puts the
-# capital letter first, they are scripts/Upper.sh, scripts/a.sh,
-# scripts/lib/nested.sh, scripts/lint-scripts.sh, scripts/new<newline>line.sh
-# and scripts/with space.sh.
+# with a capital letter, one in a folder below scripts/, one three folders
+# down, one whose name holds a newline and one whose name holds a space, and an
+# empty folder named like a script. In byte order, which puts the capital
+# letter first, the scripts are scripts/Upper.sh, scripts/a.sh,
+# scripts/lib/nested.sh, scripts/lib/release/check.sh, scripts/lint-scripts.sh,
+# scripts/new<newline>line.sh and scripts/with space.sh.
 make_tree()
 {
   local tree="$1"
-  mkdir -p "${tree}/scripts/lib"
+  mkdir -p "${tree}/scripts/lib/release" "${tree}/scripts/lib/folder.sh"
   cp "${scripts}/lint-scripts.sh" "${tree}/scripts/"
   printf '#!/bin/bash\necho "upper"\n' >"${tree}/scripts/Upper.sh"
   printf '#!/bin/bash\necho "a"\n' >"${tree}/scripts/a.sh"
   printf '#!/bin/bash\necho "nested"\n' >"${tree}/scripts/lib/nested.sh"
+  printf '#!/bin/bash\necho "check"\n' >"${tree}/scripts/lib/release/check.sh"
   printf '#!/bin/bash\necho "newline"\n' >"${tree}/scripts/new"$'\n'"line.sh"
   printf '#!/bin/bash\necho "space"\n' >"${tree}/scripts/with space.sh"
 }
@@ -264,7 +266,7 @@ run_stopped()
   note_calls "${tree}.log"
 }
 
-tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/nested.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
+tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
 
 make_tree "${work}/download-fails"
 status=0
@@ -278,11 +280,20 @@ verdict "a failed download stops the lint" 1 "${status}"
 make_tree "${work}/curl"
 status=0
 STUB_CURL=wrong STUB_CURL_LOG="${work}/curl.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${work}/curl/scripts/lint-scripts.sh" >"${work}/curl.out" 2>&1 || status="$?"
-saved="$(sed -n 8p "${work}/curl.log")"
+# When curl never ran there is no log, and the case fails without stopping the
+# test.
+saved=""
+if [[ -e "${work}/curl.log" ]]
+then
+  saved="$(sed -n 8p "${work}/curl.log")"
+fi
 folder="${saved%/"${asset}"}"
 {
   cat "${work}/curl.out"
-  sed -n '1,7p;9,$p' "${work}/curl.log"
+  if [[ -e "${work}/curl.log" ]]
+  then
+    sed -n '1,7p;9,$p' "${work}/curl.log"
+  fi
   [[ "${saved}" == /*/"${asset}" ]] || echo "the download path is not a full path ending in ${asset}: ${saved}"
   [[ ! -e "${folder}" ]] || echo "the temporary folder ${folder} is still there"
   echo "exit ${status}"
@@ -411,8 +422,9 @@ run_stopped "${work}/syntax"
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
-# A symbolic link under scripts/ stops the lint before anything runs, both a
-# link to a file that exists (this case) and a dangling link (the next case).
+# A symbolic link under scripts/ stops the lint before anything runs: a link to
+# a file that exists (this case), a dangling link (the next case) and a link to
+# a folder (the one after).
 make_tree "${work}/link"
 ln -s ../a.sh "${work}/link/scripts/lib/linked.sh"
 run_stopped "${work}/link"
@@ -426,6 +438,16 @@ run_stopped "${work}/dangling"
 [[ ! -e "${work}/dangling/scripts/lib/dangling.sh" ]] || echo "the fixture link is not dangling" >>"${work}/out"
 expect_output "lint-scripts: scripts/lib/dangling.sh is a symbolic link; replace it with the file"
 verdict "a dangling symbolic link under scripts/ stops the lint before anything runs" 1 "${status}"
+
+# This link sits three folders down and its name does not end in .sh.
+make_tree "${work}/folder-link"
+mkdir -p "${work}/folder-link/shared"
+printf '#!/bin/bash\necho "shared"\n' >"${work}/folder-link/shared/shared.sh"
+ln -s ../../../shared "${work}/folder-link/scripts/lib/release/shared"
+run_stopped "${work}/folder-link"
+[[ -d "${work}/folder-link/scripts/lib/release/shared" ]] || echo "the fixture link does not reach a folder" >>"${work}/out"
+expect_output "lint-scripts: scripts/lib/release/shared is a symbolic link; replace it with the file"
+verdict "a link to a folder three folders down, its name not ending in .sh, stops the lint before anything runs" 1 "${status}"
 
 # A script whose name starts with - stops the lint before anything runs.
 make_tree "${work}/dash"
@@ -445,10 +467,10 @@ verdict "scripts/ linked to another folder stops the lint before anything runs" 
 # A file under scripts/ that is not named .sh stops the lint before anything
 # runs, so every file under scripts/ is checked.
 make_tree "${work}/other-file"
-printf '#!/bin/bash\necho "helper"\n' >"${work}/other-file/scripts/lib/helper"
+printf '#!/bin/bash\necho "helper"\n' >"${work}/other-file/scripts/lib/release/helper"
 run_stopped "${work}/other-file"
-expect_output "lint-scripts: scripts/lib/helper does not end in .sh, so the lint would not check it; rename it to .sh"
-verdict "a file under scripts/ not named .sh stops the lint before anything runs" 1 "${status}"
+expect_output "lint-scripts: scripts/lib/release/helper does not end in .sh, so the lint would not check it; rename it to .sh"
+verdict "a file three folders down under scripts/ not named .sh stops the lint before anything runs" 1 "${status}"
 
 # The lint kept in another folder, beside a scripts/ folder with nothing in it,
 # stops before anything runs: there is nothing to check.
@@ -492,11 +514,13 @@ verdict "with CDPATH set, a run by a relative path checks its own tree" 0 0
 
 if [[ "${1-}" == "--online" ]]
 then
+  # The planted finding sits three folders down, so the real lint must reach
+  # that depth to report it.
   make_tree "${work}/online"
-  printf '%s\n' '#!/bin/bash' "echo ${dollar}1" >"${work}/online/scripts/lib/planted.sh"
+  printf '%s\n' '#!/bin/bash' "echo ${dollar}1" >"${work}/online/scripts/lib/release/planted.sh"
   status=0
   "${work}/online/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
-  expect_output "" "In scripts/lib/planted.sh line 2:" "echo ${dollar}1" "     ^-- SC2086 (info): Double quote to prevent globbing and word splitting." "" "Did you mean:" "echo \"${dollar}1\"" "" "For more information:" "  https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ..."
+  expect_output "" "In scripts/lib/release/planted.sh line 2:" "echo ${dollar}1" "     ^-- SC2086 (info): Double quote to prevent globbing and word splitting." "" "Did you mean:" "echo \"${dollar}1\"" "" "For more information:" "  https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ..."
   verdict "online: the pinned release reports only the planted finding among clean scripts, and fails" 1 "${status}"
 fi
 
