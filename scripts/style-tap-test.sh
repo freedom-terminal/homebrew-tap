@@ -20,12 +20,13 @@ export LC_ALL=en_US.UTF-8
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
-# exits 1 unless the script reached its end and set finished there.
+# exits 1 unless the script reached its end and set finished there. A cleanup
+# that fails changes no status.
 finished=""
 on_exit()
 {
   local exit_status="$1"
-  rm -rf "${work}"
+  rm -rf "${work}" || true
   if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
   then
     exit_status=1
@@ -35,7 +36,7 @@ on_exit()
 trap 'on_exit "$?"' EXIT
 failures=0
 
-mkdir -p "${work}/bin" "${work}/temp-bin"
+mkdir -p "${work}/bin" "${work}/temp-bin" "${work}/rm-bin" "${work}/fail-bin"
 # brew writes how many arguments it got, then each argument followed by a NUL,
 # so a space or a newline inside a name cannot pass for two arguments.
 cat >"${work}/bin/brew" <<'STUB'
@@ -58,6 +59,44 @@ mkdir "${STUB_TEMP:?STUB_TEMP must name the folder}"
 echo "${STUB_TEMP}"
 STUB
 chmod +x "${work}/temp-bin/mktemp"
+
+# An rm, for the cases that put it first on PATH, that says so and fails.
+printf '#!/bin/bash\necho "rm: the stub removes nothing" >&2\nexit 1\n' >"${work}/rm-bin/rm"
+chmod +x "${work}/rm-bin/rm"
+
+# A find and a sort, for the cases that put them first on PATH, that run the
+# real tool except on the call numbered STUB_FIND_FAIL or STUB_SORT_FAIL: there
+# they print the first NUL-terminated path the real tool gives and fail. Each
+# counts its calls in STUB_COUNT with its own name added.
+cat >"${work}/fail-bin/find" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+tool="${0##*/}"
+case "${tool}" in
+  find) fail_call="${STUB_FIND_FAIL:-0}" ;;
+  *) fail_call="${STUB_SORT_FAIL:-0}" ;;
+esac
+count_file="${STUB_COUNT:?STUB_COUNT must name the count file}.${tool}"
+count=0
+if [[ -e "${count_file}" ]]
+then
+  count="$(cat "${count_file}")"
+fi
+count=$((count + 1))
+echo "${count}" >"${count_file}"
+if [[ "${count}" -ne "${fail_call}" ]]
+then
+  exec "/usr/bin/${tool}" "$@"
+fi
+if IFS= read -r -d '' path < <("/usr/bin/${tool}" "$@")
+then
+  printf '%s\0' "${path}"
+fi
+echo "${tool}: the stub failed after one path" >&2
+exit 1
+STUB
+cp "${work}/fail-bin/find" "${work}/fail-bin/sort"
+chmod +x "${work}/fail-bin/find" "${work}/fail-bin/sort"
 
 # The Markdown files a tree holds outside .git: one under each of rubocop-md's
 # extensions, one with a newline in its name and one three folders down.
@@ -207,6 +246,42 @@ make_tree "${work}/status"
 run_tree "${work}/status" env STUB_STATUS=3
 expect_output
 verdict "the status of brew style is the status of the script" 3 "${status}"
+
+# A cleanup that fails changes no status: brew style's 3 stays 3 and its 0
+# stays 0. The stub rm's line shows the cleanup ran.
+make_tree "${work}/rm-fails"
+run_tree "${work}/rm-fails" env PATH="${work}/temp-bin:${work}/rm-bin:${work}/bin:${PATH}" STUB_TEMP="${work}/rm-fails-temp" STUB_STATUS=3
+expect_output "rm: the stub removes nothing"
+verdict "a cleanup that fails keeps the status of brew style" 3 "${status}"
+
+make_tree "${work}/rm-fails-ok"
+run_tree "${work}/rm-fails-ok" env PATH="${work}/temp-bin:${work}/rm-bin:${work}/bin:${PATH}" STUB_TEMP="${work}/rm-fails-ok-temp"
+expect_output "rm: the stub removes nothing"
+verdict "a cleanup that fails keeps a run that passed at 0" 0 "${status}"
+
+# A listing that fails after one path stops the script before brew runs, so a
+# part of a list never reaches brew style. The find calls are, in order, the
+# links, the casks, the workflows and the Markdown files; the sort calls are
+# the casks, the workflows and the Markdown files.
+make_tree "${work}/links-fail"
+run_stopped "${work}/links-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/links-fail.count" STUB_FIND_FAIL=1
+expect_output "find: the stub failed after one path" "style-tap: could not look for links"
+verdict "a search for links that fails stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/casks-fail"
+run_stopped "${work}/casks-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/casks-fail.count" STUB_SORT_FAIL=1
+expect_output "sort: the stub failed after one path" "style-tap: could not list the casks"
+verdict "a cask listing that fails after one path stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/workflows-fail"
+run_stopped "${work}/workflows-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/workflows-fail.count" STUB_SORT_FAIL=2
+expect_output "sort: the stub failed after one path" "style-tap: could not list the workflows"
+verdict "a workflow listing that fails after one path stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/markdown-fail"
+run_stopped "${work}/markdown-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/markdown-fail.count" STUB_SORT_FAIL=3
+expect_output "sort: the stub failed after one path" "style-tap: could not list the Markdown files"
+verdict "a Markdown listing that fails after one path stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/yaml"
 printf 'name: Bump\n' >"${work}/yaml/.github/workflows/bump.yaml"

@@ -32,12 +32,13 @@ export LC_ALL=en_US.UTF-8
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
-# exits 1 unless the script reached its end and set finished there.
+# exits 1 unless the script reached its end and set finished there. A cleanup
+# that fails changes no status.
 finished=""
 on_exit()
 {
   local exit_status="$1"
-  rm -rf "${work}"
+  rm -rf "${work}" || true
   if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
   then
     exit_status=1
@@ -54,7 +55,7 @@ wrong="$(printf 'not the release\n' | /usr/bin/shasum -a 256)"
 wrong="${wrong%% *}"
 dollar='$'
 
-mkdir -p "${work}/bin" "${work}/temp-bin"
+mkdir -p "${work}/bin" "${work}/temp-bin" "${work}/rm-bin" "${work}/fail-bin"
 # When STUB_CALLS is set, the curl, uname, shasum and tar stubs each add their
 # name to that file when they run, so a case can show that none of them ran.
 # curl records its arguments when STUB_CURL_LOG is set, then fails, or writes
@@ -173,7 +174,41 @@ mkdir "${STUB_TEMP:?STUB_TEMP must name the folder}"
 : >"${STUB_TEMP}.made"
 echo "${STUB_TEMP}"
 STUB
-chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bin/tar" "${work}/bin/shellcheck" "${work}/named-shellcheck" "${work}/temp-bin/mktemp"
+# An rm, for the cases that put it first on PATH, that says so and fails.
+printf '#!/bin/bash\necho "rm: the stub removes nothing" >&2\nexit 1\n' >"${work}/rm-bin/rm"
+# A find and a sort, for the cases that put them first on PATH, that run the
+# real tool except on the call numbered STUB_FIND_FAIL or STUB_SORT_FAIL: there
+# they print the first NUL-terminated path the real tool gives and fail. Each
+# counts its calls in STUB_COUNT with its own name added.
+cat >"${work}/fail-bin/find" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+tool="${0##*/}"
+case "${tool}" in
+  find) fail_call="${STUB_FIND_FAIL:-0}" ;;
+  *) fail_call="${STUB_SORT_FAIL:-0}" ;;
+esac
+count_file="${STUB_COUNT:?STUB_COUNT must name the count file}.${tool}"
+count=0
+if [[ -e "${count_file}" ]]
+then
+  count="$(cat "${count_file}")"
+fi
+count=$((count + 1))
+echo "${count}" >"${count_file}"
+if [[ "${count}" -ne "${fail_call}" ]]
+then
+  exec "/usr/bin/${tool}" "$@"
+fi
+if IFS= read -r -d '' path < <("/usr/bin/${tool}" "$@")
+then
+  printf '%s\0' "${path}"
+fi
+echo "${tool}: the stub failed after one path" >&2
+exit 1
+STUB
+cp "${work}/fail-bin/find" "${work}/fail-bin/sort"
+chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bin/tar" "${work}/bin/shellcheck" "${work}/named-shellcheck" "${work}/temp-bin/mktemp" "${work}/rm-bin/rm" "${work}/fail-bin/find" "${work}/fail-bin/sort"
 
 # Builds a repository tree with the lint script, scripts beside it, one of them
 # with a capital letter, one in a folder below scripts/, one three folders
@@ -425,6 +460,20 @@ STUB_VERSION=0.12.0 STUB_STATUS=3 STUB_LOG="${work}/exit-status.log" PATH="${wor
 expect_output "a finding from the named shellcheck"
 verdict "a lint status other than 1 is the status of the script" 3 "${status}"
 
+# A cleanup that fails changes no status: the lint's 3 stays 3 and its 0 stays
+# 0. The stub rm's line shows the cleanup ran.
+make_tree "${work}/rm-fails"
+status=0
+STUB_TEMP="${work}/rm-fails-temp" STUB_VERSION=0.12.0 STUB_STATUS=3 STUB_LOG="${work}/rm-fails.log" PATH="${work}/temp-bin:${work}/rm-bin:${work}/bin:${PATH}" "${work}/rm-fails/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck" "rm: the stub removes nothing"
+verdict "a cleanup that fails keeps the status of the lint" 3 "${status}"
+
+make_tree "${work}/rm-fails-ok"
+status=0
+STUB_TEMP="${work}/rm-fails-ok-temp" STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/rm-fails-ok.log" PATH="${work}/temp-bin:${work}/rm-bin:${work}/bin:${PATH}" "${work}/rm-fails-ok/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck" "rm: the stub removes nothing"
+verdict "a cleanup that fails keeps a lint that passed at 0" 0 "${status}"
+
 # Each stop below runs with no shellcheck named and every stub ready, so the
 # stop must come before the platform check, the download and the binary.
 
@@ -498,6 +547,24 @@ fi
 note_calls "${work}/empty.log"
 expect_output "lint-scripts: found no scripts under scripts/"
 verdict "a scripts/ folder with no scripts stops the lint before anything runs" 1 "${status}"
+
+# A listing that fails stops the lint before anything runs, so a part of a
+# list is never checked. The find calls are, in order, the links, the files not
+# named .sh and the scripts; the one sort call is the scripts.
+make_tree "${work}/links-fail"
+run_stopped "${work}/links-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/links-fail.count" STUB_FIND_FAIL=1
+expect_output "find: the stub failed after one path" "lint-scripts: could not look for links under scripts/"
+verdict "a search for links that fails stops the lint before anything runs" 1 "${status}"
+
+make_tree "${work}/others-fail"
+run_stopped "${work}/others-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/others-fail.count" STUB_FIND_FAIL=2
+expect_output "find: the stub failed after one path" "lint-scripts: could not list the files under scripts/"
+verdict "a search for files not named .sh that fails stops the lint before anything runs" 1 "${status}"
+
+make_tree "${work}/list-fail"
+run_stopped "${work}/list-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/list-fail.count" STUB_SORT_FAIL=1
+expect_output "sort: the stub failed after one path" "lint-scripts: could not list the scripts"
+verdict "a script listing that fails after one path stops the lint before anything runs" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the lint checks the checkout it lives in.

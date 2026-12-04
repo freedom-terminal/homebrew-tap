@@ -47,12 +47,13 @@ then
   work="${PWD}/${work}"
 fi
 # On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
-# exits 1 unless the script reached its end and set finished there.
+# exits 1 unless the script reached its end and set finished there. A cleanup
+# that fails changes no status.
 finished=""
 on_exit()
 {
   local exit_status="$1"
-  rm -rf "${work}"
+  rm -rf "${work}" || true
   if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
   then
     exit_status=1
