@@ -53,7 +53,20 @@ if [[ "${work}" != /* ]]
 then
   work="${PWD}/${work}"
 fi
-trap 'rm -rf "${work}"' EXIT
+# On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
+# exits 1 unless the script reached its end and set finished there.
+finished=""
+on_exit()
+{
+  local exit_status="$1"
+  rm -rf "${work}"
+  if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
+  then
+    exit_status=1
+  fi
+  exit "${exit_status}"
+}
+trap 'on_exit "$?"' EXIT
 
 cd "${root}"
 
@@ -72,7 +85,7 @@ fi
 links=0
 while IFS= read -r -d '' link
 do
-  echo "lint-scripts: ${link} is a symbolic link; replace it with the file" >&2
+  echo "lint-scripts: ${link} is a symbolic link; replace it with what it points to" >&2
   links=1
 done <"${work}/links"
 if [[ "${links}" -ne 0 ]]
@@ -179,3 +192,4 @@ then
 fi
 
 "${shellcheck}" --norc --shell=bash --enable=all --external-sources -- "${scripts[@]}"
+finished=1

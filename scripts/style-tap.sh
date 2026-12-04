@@ -46,7 +46,20 @@ if [[ "${work}" != /* ]]
 then
   work="${PWD}/${work}"
 fi
-trap 'rm -rf "${work}"' EXIT
+# On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
+# exits 1 unless the script reached its end and set finished there.
+finished=""
+on_exit()
+{
+  local exit_status="$1"
+  rm -rf "${work}"
+  if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
+  then
+    exit_status=1
+  fi
+  exit "${exit_status}"
+}
+trap 'on_exit "$?"' EXIT
 
 markdown_names=(-name '*.md' -o -name '*.livemd' -o -name '*.markdown' -o -name '*.mdown' -o -name '*.mdwn' -o -name '*.mkd' -o -name '*.mkdn' -o -name '*.mkdown' -o -name '*.ronn' -o -name '*.scd' -o -name '*.workbook')
 
@@ -137,3 +150,4 @@ read_list "${work}/markdown"
 markdown=(${list_items[@]+"${list_items[@]}"})
 
 brew style -- "${casks[@]}" "${workflows[@]}" ${markdown[@]+"${markdown[@]}"}
+finished=1

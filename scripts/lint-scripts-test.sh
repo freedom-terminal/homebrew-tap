@@ -31,7 +31,20 @@ export LC_ALL=en_US.UTF-8
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
+# exits 1 unless the script reached its end and set finished there.
+finished=""
+on_exit()
+{
+  local exit_status="$1"
+  rm -rf "${work}"
+  if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
+  then
+    exit_status=1
+  fi
+  exit "${exit_status}"
+}
+trap 'on_exit "$?"' EXIT
 failures=0
 asset="shellcheck-v0.12.0.darwin.aarch64.tar.gz"
 url="https://github.com/koalaman/shellcheck/releases/download/v0.12.0/${asset}"
@@ -429,14 +442,14 @@ make_tree "${work}/link"
 ln -s ../a.sh "${work}/link/scripts/lib/linked.sh"
 run_stopped "${work}/link"
 [[ -f "${work}/link/scripts/lib/linked.sh" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
-expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with the file"
+expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with what it points to"
 verdict "a symbolic link to an existing file under scripts/ stops the lint before anything runs" 1 "${status}"
 
 make_tree "${work}/dangling"
 ln -s missing.sh "${work}/dangling/scripts/lib/dangling.sh"
 run_stopped "${work}/dangling"
 [[ ! -e "${work}/dangling/scripts/lib/dangling.sh" ]] || echo "the fixture link is not dangling" >>"${work}/out"
-expect_output "lint-scripts: scripts/lib/dangling.sh is a symbolic link; replace it with the file"
+expect_output "lint-scripts: scripts/lib/dangling.sh is a symbolic link; replace it with what it points to"
 verdict "a dangling symbolic link under scripts/ stops the lint before anything runs" 1 "${status}"
 
 # This link sits three folders down and its name does not end in .sh.
@@ -446,7 +459,7 @@ printf '#!/bin/bash\necho "shared"\n' >"${work}/folder-link/shared/shared.sh"
 ln -s ../../../shared "${work}/folder-link/scripts/lib/release/shared"
 run_stopped "${work}/folder-link"
 [[ -d "${work}/folder-link/scripts/lib/release/shared" ]] || echo "the fixture link does not reach a folder" >>"${work}/out"
-expect_output "lint-scripts: scripts/lib/release/shared is a symbolic link; replace it with the file"
+expect_output "lint-scripts: scripts/lib/release/shared is a symbolic link; replace it with what it points to"
 verdict "a link to a folder three folders down, its name not ending in .sh, stops the lint before anything runs" 1 "${status}"
 
 # A script whose name starts with - stops the lint before anything runs.
@@ -530,3 +543,4 @@ then
   exit 1
 fi
 echo "all passed"
+finished=1

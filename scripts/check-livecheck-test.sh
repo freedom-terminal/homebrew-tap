@@ -11,7 +11,20 @@ unset CDPATH
 
 script="$(cd "$(dirname "$0")" && pwd)/check-livecheck.sh"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
+# exits 1 unless the script reached its end and set finished there.
+finished=""
+on_exit()
+{
+  local exit_status="$1"
+  rm -rf "${work}"
+  if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
+  then
+    exit_status=1
+  fi
+  exit "${exit_status}"
+}
+trap 'on_exit "$?"' EXIT
 failures=0
 
 ok_gamendori='{"cask":"gamendori","version":{"current":"1.7","latest":"1.7","outdated":false,"newer_than_upstream":false}}'
@@ -63,3 +76,4 @@ then
   exit 1
 fi
 echo "all passed"
+finished=1
