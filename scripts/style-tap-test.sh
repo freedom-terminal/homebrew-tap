@@ -66,8 +66,9 @@ chmod +x "${work}/rm-bin/rm"
 
 # A find and a sort, for the cases that put them first on PATH, that run the
 # real tool except on the call numbered STUB_FIND_FAIL or STUB_SORT_FAIL: there
-# they print the first NUL-terminated path the real tool gives and fail. Each
-# counts its calls in STUB_COUNT with its own name added.
+# they print the first NUL-terminated path the real tool gives, say how many
+# paths they printed, and fail. Each counts its calls in STUB_COUNT with its
+# own name added.
 cat >"${work}/fail-bin/find" <<'STUB'
 #!/bin/bash
 set -euo pipefail
@@ -88,11 +89,18 @@ if [[ "${count}" -ne "${fail_call}" ]]
 then
   exec "/usr/bin/${tool}" "$@"
 fi
+printed=0
 if IFS= read -r -d '' path < <("/usr/bin/${tool}" "$@")
 then
   printf '%s\0' "${path}"
+  printed=1
 fi
-echo "${tool}: the stub failed after one path" >&2
+noun="paths"
+if [[ "${printed}" -eq 1 ]]
+then
+  noun="path"
+fi
+echo "${tool}: the stub failed after printing ${printed} ${noun}" >&2
 exit 1
 STUB
 cp "${work}/fail-bin/find" "${work}/fail-bin/sort"
@@ -262,25 +270,46 @@ verdict "a cleanup that fails keeps a run that passed at 0" 0 "${status}"
 # A listing that fails after one path stops the script before brew runs, so a
 # part of a list never reaches brew style. The find calls are, in order, the
 # links, the casks, the workflows and the Markdown files; the sort calls are
-# the casks, the workflows and the Markdown files.
+# the casks, the workflows and the Markdown files. The stub's line says it
+# printed one path. The search for links has a link to find, and the script
+# reports the failed search, not the link.
 make_tree "${work}/links-fail"
+ln -s ../a.rb "${work}/links-fail/Casks/k/linked.rb"
 run_stopped "${work}/links-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/links-fail.count" STUB_FIND_FAIL=1
-expect_output "find: the stub failed after one path" "style-tap: could not look for links"
-verdict "a search for links that fails stops the script before brew runs" 1 "${status}"
+expect_output "find: the stub failed after printing 1 path" "style-tap: could not look for links"
+verdict "a search for links that fails after one link stops the script before brew runs" 1 "${status}"
+
+# A sorted listing keeps the status of its find as well: find writes to a file
+# and the script checks its status before sort reads the file. Sorting the
+# output of find through a process substitution would lose that status.
+make_tree "${work}/casks-find-fail"
+run_stopped "${work}/casks-find-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/casks-find-fail.count" STUB_FIND_FAIL=2
+expect_output "find: the stub failed after printing 1 path" "style-tap: could not list the casks"
+verdict "a cask search that fails after one path stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/workflows-find-fail"
+run_stopped "${work}/workflows-find-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/workflows-find-fail.count" STUB_FIND_FAIL=3
+expect_output "find: the stub failed after printing 1 path" "style-tap: could not list the workflows"
+verdict "a workflow search that fails after one path stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/markdown-find-fail"
+run_stopped "${work}/markdown-find-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/markdown-find-fail.count" STUB_FIND_FAIL=4
+expect_output "find: the stub failed after printing 1 path" "style-tap: could not list the Markdown files"
+verdict "a Markdown search that fails after one path stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/casks-fail"
 run_stopped "${work}/casks-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/casks-fail.count" STUB_SORT_FAIL=1
-expect_output "sort: the stub failed after one path" "style-tap: could not list the casks"
+expect_output "sort: the stub failed after printing 1 path" "style-tap: could not list the casks"
 verdict "a cask listing that fails after one path stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/workflows-fail"
 run_stopped "${work}/workflows-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/workflows-fail.count" STUB_SORT_FAIL=2
-expect_output "sort: the stub failed after one path" "style-tap: could not list the workflows"
+expect_output "sort: the stub failed after printing 1 path" "style-tap: could not list the workflows"
 verdict "a workflow listing that fails after one path stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/markdown-fail"
 run_stopped "${work}/markdown-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/markdown-fail.count" STUB_SORT_FAIL=3
-expect_output "sort: the stub failed after one path" "style-tap: could not list the Markdown files"
+expect_output "sort: the stub failed after printing 1 path" "style-tap: could not list the Markdown files"
 verdict "a Markdown listing that fails after one path stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/yaml"

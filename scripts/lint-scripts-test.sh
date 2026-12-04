@@ -178,8 +178,9 @@ STUB
 printf '#!/bin/bash\necho "rm: the stub removes nothing" >&2\nexit 1\n' >"${work}/rm-bin/rm"
 # A find and a sort, for the cases that put them first on PATH, that run the
 # real tool except on the call numbered STUB_FIND_FAIL or STUB_SORT_FAIL: there
-# they print the first NUL-terminated path the real tool gives and fail. Each
-# counts its calls in STUB_COUNT with its own name added.
+# they print the first NUL-terminated path the real tool gives, say how many
+# paths they printed, and fail. Each counts its calls in STUB_COUNT with its
+# own name added.
 cat >"${work}/fail-bin/find" <<'STUB'
 #!/bin/bash
 set -euo pipefail
@@ -200,11 +201,18 @@ if [[ "${count}" -ne "${fail_call}" ]]
 then
   exec "/usr/bin/${tool}" "$@"
 fi
+printed=0
 if IFS= read -r -d '' path < <("/usr/bin/${tool}" "$@")
 then
   printf '%s\0' "${path}"
+  printed=1
 fi
-echo "${tool}: the stub failed after one path" >&2
+noun="paths"
+if [[ "${printed}" -eq 1 ]]
+then
+  noun="path"
+fi
+echo "${tool}: the stub failed after printing ${printed} ${noun}" >&2
 exit 1
 STUB
 cp "${work}/fail-bin/find" "${work}/fail-bin/sort"
@@ -548,23 +556,36 @@ note_calls "${work}/empty.log"
 expect_output "lint-scripts: found no scripts under scripts/"
 verdict "a scripts/ folder with no scripts stops the lint before anything runs" 1 "${status}"
 
-# A listing that fails stops the lint before anything runs, so a part of a
-# list is never checked. The find calls are, in order, the links, the files not
-# named .sh and the scripts; the one sort call is the scripts.
+# A listing that fails after one path stops the lint before anything runs, so
+# a part of a list is never checked. The find calls are, in order, the links,
+# the files not named .sh and the scripts; the one sort call is the scripts.
+# The stub's line says it printed one path. The search for links has a link to
+# find and the search for other files has a file not named .sh, and the lint
+# reports the failed search, not what it found.
 make_tree "${work}/links-fail"
+ln -s ../a.sh "${work}/links-fail/scripts/lib/linked.sh"
 run_stopped "${work}/links-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/links-fail.count" STUB_FIND_FAIL=1
-expect_output "find: the stub failed after one path" "lint-scripts: could not look for links under scripts/"
-verdict "a search for links that fails stops the lint before anything runs" 1 "${status}"
+expect_output "find: the stub failed after printing 1 path" "lint-scripts: could not look for links under scripts/"
+verdict "a search for links that fails after one link stops the lint before anything runs" 1 "${status}"
 
 make_tree "${work}/others-fail"
+printf '#!/bin/bash\necho "helper"\n' >"${work}/others-fail/scripts/lib/helper"
 run_stopped "${work}/others-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/others-fail.count" STUB_FIND_FAIL=2
-expect_output "find: the stub failed after one path" "lint-scripts: could not list the files under scripts/"
-verdict "a search for files not named .sh that fails stops the lint before anything runs" 1 "${status}"
+expect_output "find: the stub failed after printing 1 path" "lint-scripts: could not list the files under scripts/"
+verdict "a search for files not named .sh that fails after one file stops the lint before anything runs" 1 "${status}"
 
 make_tree "${work}/list-fail"
 run_stopped "${work}/list-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/list-fail.count" STUB_SORT_FAIL=1
-expect_output "sort: the stub failed after one path" "lint-scripts: could not list the scripts"
+expect_output "sort: the stub failed after printing 1 path" "lint-scripts: could not list the scripts"
 verdict "a script listing that fails after one path stops the lint before anything runs" 1 "${status}"
+
+# The script listing keeps the status of its find as well: find writes to a
+# file and the lint checks its status before sort reads the file. Sorting the
+# output of find through a process substitution would lose that status.
+make_tree "${work}/list-find-fail"
+run_stopped "${work}/list-find-fail" env PATH="${work}/fail-bin:${work}/bin:${PATH}" STUB_COUNT="${work}/list-find-fail.count" STUB_FIND_FAIL=3
+expect_output "find: the stub failed after printing 1 path" "lint-scripts: could not list the scripts"
+verdict "a script search that fails after one path stops the lint before anything runs" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the lint checks the checkout it lives in.

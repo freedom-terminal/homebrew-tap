@@ -120,3 +120,4 @@ jobs:
           scripts/check-livecheck-test.sh
           scripts/lint-scripts-test.sh --online
           scripts/style-tap-test.sh
+          scripts/exit-guard-test.sh
