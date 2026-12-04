@@ -5,6 +5,9 @@
 # Usage: scripts/check-livecheck-test.sh
 
 set -euo pipefail
+# cd runs inside command substitutions below; a CDPATH from the caller would
+# make it print the folder and name another one.
+unset CDPATH
 
 script="$(cd "$(dirname "$0")" && pwd)/check-livecheck.sh"
 work="$(mktemp -d)"

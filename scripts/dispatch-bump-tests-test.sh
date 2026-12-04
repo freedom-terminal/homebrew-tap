@@ -6,6 +6,9 @@
 # Usage: scripts/dispatch-bump-tests-test.sh
 
 set -euo pipefail
+# cd runs inside command substitutions below; a CDPATH from the caller would
+# make it print the folder and name another one.
+unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
 

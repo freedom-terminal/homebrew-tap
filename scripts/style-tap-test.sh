@@ -6,6 +6,9 @@
 # Usage: scripts/style-tap-test.sh
 
 set -euo pipefail
+# cd runs inside command substitutions below; a CDPATH from the caller would
+# make it print the folder and name another one.
+unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
 
@@ -164,20 +167,37 @@ verdict "no workflow file stops the script before brew runs" 1 "${status}"
 make_tree "${work}/cask-link"
 ln -s a.rb "${work}/cask-link/Casks/k/linked.rb"
 run_stopped "${work}/cask-link"
-expect_output "style-tap: Casks/k/linked.rb is a symbolic link; replace it with the file"
+expect_output "style-tap: Casks/k/linked.rb is a symbolic link; replace it with what it points to"
 verdict "a symbolic link under Casks/ stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/workflow-link"
 ln -s tests.yml "${work}/workflow-link/.github/workflows/linked.yml"
 run_stopped "${work}/workflow-link"
-expect_output "style-tap: .github/workflows/linked.yml is a symbolic link; replace it with the file"
+expect_output "style-tap: .github/workflows/linked.yml is a symbolic link; replace it with what it points to"
 verdict "a symbolic link in .github/workflows/ stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/markdown-link"
 ln -s ../README.md "${work}/markdown-link/docs/linked.md"
 run_stopped "${work}/markdown-link"
-expect_output "style-tap: docs/linked.md is a symbolic link; replace it with the file"
+expect_output "style-tap: docs/linked.md is a symbolic link; replace it with what it points to"
 verdict "a symbolic link with a Markdown name stops the script before brew runs" 1 "${status}"
+
+# .github linked to another folder: find would list the workflows through the
+# link and brew style would drop them, so the link stops the script.
+make_tree "${work}/github-link"
+mv "${work}/github-link/.github" "${work}/github-link/real-github"
+ln -s real-github "${work}/github-link/.github"
+run_stopped "${work}/github-link"
+expect_output "style-tap: .github is a symbolic link; replace it with what it points to"
+verdict ".github linked to another folder stops the script before brew runs" 1 "${status}"
+
+# Casks linked to another folder stops the script as well.
+make_tree "${work}/casks-link"
+mv "${work}/casks-link/Casks" "${work}/casks-link/real-casks"
+ln -s real-casks "${work}/casks-link/Casks"
+run_stopped "${work}/casks-link"
+expect_output "style-tap: Casks is a symbolic link; replace it with what it points to"
+verdict "Casks linked to another folder stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/dash"
 printf '# Options\n' >"${work}/dash/--except-cops=Cask,notes.md"

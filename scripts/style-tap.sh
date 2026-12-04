@@ -1,11 +1,13 @@
 #!/bin/bash
 # Runs brew style on the files a tap must keep in Homebrew's style, and on no
-# script: every cask file (.rb under Casks/, at any depth), every workflow file
-# (.yml directly in .github/workflows/) and every Markdown file outside .git.
-# brew style gives the .rb and Markdown files to RuboCop, the casks with
-# Homebrew's cask rules and the Markdown with its rubocop-md plugin, and the
-# workflow files to actionlint. Given only these files, it runs no shellcheck
-# or shfmt on the scripts in scripts/.
+# script: it passes every cask file (.rb under Casks/, at any depth), every
+# workflow file (.yml directly in .github/workflows/) and every Markdown file
+# outside .git. brew style gives the .rb and Markdown files to RuboCop, the
+# casks with Homebrew's cask rules and the Markdown with its rubocop-md plugin,
+# and the workflow files to actionlint; Homebrew's RuboCop configuration then
+# decides which of the files it inspects, as it did when brew style scanned the
+# whole tap. Given only these files, it runs no shellcheck or shfmt on the
+# scripts in scripts/.
 #
 # The Markdown extensions are the MARKDOWN_EXTENSIONS list of rubocop-md 3.0.0
 # (lib/rubocop/markdown/rubocop_ext.rb), the version Homebrew vendored on
@@ -15,8 +17,10 @@
 # check: an empty list of casks or workflows; a workflow named .yaml, which
 # brew style gives to RuboCop instead of actionlint when it gets it as a file;
 # a workflow named actionlint.yml, whose presence makes brew style skip
-# actionlint for every workflow; a symbolic link among the files it looks for;
-# and a file whose name starts with -. The files follow --, which brew reads as
+# actionlint for every workflow; a symbolic link anywhere outside .git, which
+# covers a linked Casks/, .github/ or .github/workflows/ folder, links among the
+# files it looks for and links to folders on the way to them; and a file whose
+# name starts with -. The files follow --, which brew reads as
 # the end of its options. GitHub reads workflow files only directly in
 # .github/workflows/, so the folders below it hold no workflows.
 #
@@ -37,11 +41,6 @@ unset CDPATH
 root="$(cd "$(dirname "$0")/.." && pwd && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
-if [[ -z "${root}" ]]
-then
-  echo "style-tap: could not find the repository root" >&2
-  exit 1
-fi
 cd "${root}"
 work="$(mktemp -d)"
 if [[ "${work}" != /* ]]
@@ -52,12 +51,9 @@ trap 'rm -rf "${work}"' EXIT
 
 markdown_names=(-name '*.md' -o -name '*.livemd' -o -name '*.markdown' -o -name '*.mdown' -o -name '*.mdwn' -o -name '*.mkd' -o -name '*.mkdn' -o -name '*.mkdown' -o -name '*.ronn' -o -name '*.scd' -o -name '*.workbook')
 
-# A symbolic link would be skipped, or would check a file outside the tap, so
-# any link where the casks, the workflows or the Markdown files are looked for
-# stops the script.
-if ! find Casks -type l -print0 >"${work}/links" ||
-  ! find .github/workflows -maxdepth 1 -type l -print0 >>"${work}/links" ||
-  ! find . -path ./.git -prune -o -type l \( "${markdown_names[@]}" \) -print0 >>"${work}/links"
+# A symbolic link would be skipped, or would make brew style check a file
+# outside the tap or drop it, so any link outside .git stops the script.
+if ! find . -path ./.git -prune -o -type l -print0 >"${work}/links"
 then
   echo "style-tap: could not look for links" >&2
   exit 1
@@ -65,7 +61,7 @@ fi
 links=0
 while IFS= read -r -d '' link
 do
-  echo "style-tap: ${link#./} is a symbolic link; replace it with the file" >&2
+  echo "style-tap: ${link#./} is a symbolic link; replace it with what it points to" >&2
   links=1
 done <"${work}/links"
 if [[ "${links}" -ne 0 ]]

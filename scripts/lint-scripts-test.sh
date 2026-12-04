@@ -18,6 +18,9 @@
 # Usage: scripts/lint-scripts-test.sh [--online]
 
 set -euo pipefail
+# cd runs inside command substitutions below; a CDPATH from the caller would
+# make it print the folder and name another one.
+unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
 
@@ -102,13 +105,16 @@ STUB
 # A shellcheck on PATH must never run: the lint uses the pinned release or
 # the binary it is given.
 printf '#!/bin/bash\necho "shellcheck from PATH ran"\n' >"${work}/bin/shellcheck"
-# A shellcheck to name: its --version reports STUB_VERSION or fails, and
+# A shellcheck to name: every call, --version included, first adds a line to
+# STUB_LOG.calls, so a case can show that nothing ran. Its --version reports
+# STUB_VERSION or fails, and
 # otherwise it records whether SHELLCHECK_OPTS reached it, how many arguments
 # it got and each argument followed by a NUL, so a space or a newline inside a
 # name cannot pass for two arguments; then it prints one finding and exits with
 # STUB_STATUS.
 cat >"${work}/named-shellcheck" <<'STUB'
 #!/bin/bash
+echo "called with ${1-no argument}" >>"${STUB_LOG:?STUB_LOG must name the log}.calls"
 if [[ "${1-}" == "--version" ]]
 then
   if [[ "${STUB_VERSION:?STUB_VERSION must name the version}" == "fail" ]]
@@ -164,6 +170,16 @@ expect_arguments()
     echo "$#"
     printf '%s\0' "$@"
   } >"${work}/expected"
+}
+
+# Adds to the output every call the named shellcheck got for the given log, so a
+# case that must run nothing fails when anything ran, --version included.
+note_calls()
+{
+  if [[ -e "$1.calls" ]]
+  then
+    sed 's/^/shellcheck ran, /' "$1.calls" >>"${work}/out"
+  fi
 }
 
 # Copies a stub's log as the output to compare, or leaves the output empty
@@ -259,13 +275,13 @@ verdict "another platform needs a shellcheck binary named" 1 "${status}"
 
 make_tree "${work}/version"
 status=0
-STUB_VERSION=0.11.0 PATH="${work}/bin:${PATH}" "${work}/version/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+STUB_VERSION=0.11.0 STUB_LOG="${work}/version.log" PATH="${work}/bin:${PATH}" "${work}/version/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "lint-scripts: ${work}/named-shellcheck is not shellcheck 0.12.0"
 verdict "a named shellcheck of another version stops the lint" 1 "${status}"
 
 make_tree "${work}/version-fails"
 status=0
-STUB_VERSION=fail PATH="${work}/bin:${PATH}" "${work}/version-fails/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+STUB_VERSION=fail STUB_LOG="${work}/version-fails.log" PATH="${work}/bin:${PATH}" "${work}/version-fails/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "lint-scripts: ${work}/named-shellcheck --version failed"
 verdict "a named shellcheck whose --version fails stops the lint" 1 "${status}"
 
@@ -296,41 +312,52 @@ STUB_VERSION=0.12.0 STUB_STATUS=3 STUB_LOG="${work}/exit-status.log" PATH="${wor
 expect_output "a finding from the named shellcheck"
 verdict "a lint status other than 1 is the status of the script" 3 "${status}"
 
-# A script that bash -n rejects stops the lint before shellcheck runs.
+# A script that bash -n rejects stops the lint before anything runs.
 make_tree "${work}/syntax"
 printf '#!/bin/bash\nif true\nthen\n' >"${work}/syntax/scripts/lib/broken.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/syntax.log" PATH="${work}/bin:${PATH}" "${work}/syntax/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-if [[ -e "${work}/syntax.log" ]]
-then
-  echo "shellcheck ran" >>"${work}/out"
-fi
+note_calls "${work}/syntax.log"
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
-verdict "a script that bash -n rejects stops the lint before shellcheck" 1 "${status}"
+verdict "a script that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
-# A symbolic link under scripts/ stops the lint before shellcheck runs.
+# A symbolic link under scripts/ stops the lint before anything runs.
 make_tree "${work}/link"
 ln -s a.sh "${work}/link/scripts/lib/linked.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/link.log" PATH="${work}/bin:${PATH}" "${work}/link/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-if [[ -e "${work}/link.log" ]]
-then
-  echo "shellcheck ran" >>"${work}/out"
-fi
+note_calls "${work}/link.log"
 expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with the file"
-verdict "a symbolic link under scripts/ stops the lint before shellcheck" 1 "${status}"
+verdict "a symbolic link under scripts/ stops the lint before anything runs" 1 "${status}"
 
-# A script whose name starts with - stops the lint before shellcheck runs.
+# A script whose name starts with - stops the lint before anything runs.
 make_tree "${work}/dash"
 printf '#!/bin/bash\necho "dash"\n' >"${work}/dash/scripts/lib/-x.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dash.log" PATH="${work}/bin:${PATH}" "${work}/dash/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-if [[ -e "${work}/dash.log" ]]
-then
-  echo "shellcheck ran" >>"${work}/out"
-fi
+note_calls "${work}/dash.log"
 expect_output "lint-scripts: scripts/lib/-x.sh starts with -, which a command can read as an option; rename it"
-verdict "a script whose name starts with - stops the lint before shellcheck" 1 "${status}"
+verdict "a script whose name starts with - stops the lint before anything runs" 1 "${status}"
+
+# scripts/ linked to another folder stops the lint before anything runs.
+make_tree "${work}/linked-folder"
+mv "${work}/linked-folder/scripts" "${work}/linked-folder/real-scripts"
+ln -s real-scripts "${work}/linked-folder/scripts"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/linked-folder.log" PATH="${work}/bin:${PATH}" "${work}/linked-folder/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+note_calls "${work}/linked-folder.log"
+expect_output "lint-scripts: scripts is a symbolic link; replace it with the folder"
+verdict "scripts/ linked to another folder stops the lint before anything runs" 1 "${status}"
+
+# A file under scripts/ that is not named .sh stops the lint before anything
+# runs, so every file under scripts/ is checked.
+make_tree "${work}/other-file"
+printf '#!/bin/bash\necho "helper"\n' >"${work}/other-file/scripts/lib/helper"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/other-file.log" PATH="${work}/bin:${PATH}" "${work}/other-file/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+note_calls "${work}/other-file.log"
+expect_output "lint-scripts: scripts/lib/helper does not end in .sh, so the lint would not check it; rename it to .sh"
+verdict "a file under scripts/ not named .sh stops the lint before anything runs" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the lint checks the checkout it lives in.

@@ -6,6 +6,9 @@
 # Usage: scripts/check-text-test.sh
 
 set -euo pipefail
+# cd runs inside command substitutions below; a CDPATH from the caller would
+# make it print the folder and name another one.
+unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 # Nor may a Perl module setting, which the read error cases set for one run.
 unset "${!STUB_@}" PERL5OPT PERL5LIB

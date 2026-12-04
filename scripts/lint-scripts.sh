@@ -1,11 +1,16 @@
 #!/bin/bash
-# Checks every shell script under scripts/, at any depth, with bash -n and then
-# with one pinned release of shellcheck, so a newer release, or a change in
+# Checks every file under scripts/, at any depth, with bash -n and then with
+# one pinned release of shellcheck, so a newer release, or a change in
 # Homebrew's shell style, cannot change the verdict: the pin below changes
 # only through a reviewed change in this repository.
 #
-# With no argument it downloads the pinned release for an Apple silicon Mac,
-# the platform of the tests workflow's runner, into a temporary folder,
+# Every file under scripts/ must be a script named .sh. Before anything runs,
+# the lint stops with a message on a file that is not named .sh, on scripts/
+# being a symbolic link, on a symbolic link under scripts/, on a script whose
+# name starts with -, and on a script that bash -n rejects.
+#
+# With no argument it then downloads the pinned release for an Apple silicon
+# Mac, the platform of the tests workflow's runner, into a temporary folder,
 # checks its sha256 against the pin and stops on any failure; nothing is
 # installed. With an argument it runs that shellcheck instead, after checking
 # that it reports the pinned version.
@@ -13,8 +18,6 @@
 # The lint runs with --norc and without SHELLCHECK_OPTS, so no rc file (the
 # .shellcheckrc and shellcheckrc files), no .editorconfig or editorconfig.ini,
 # inside or outside the repository, and no SHELLCHECK_OPTS changes the checks.
-# A symbolic link under scripts/, or a script whose name starts with -, stops
-# the lint with a message instead of being skipped.
 #
 # Usage: scripts/lint-scripts.sh [path-to-shellcheck]
 
@@ -32,18 +35,10 @@ sha256="c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"
 root="$(cd "$(dirname "$0")/.." && pwd && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
-if [[ -z "${root}" ]]
-then
-  echo "lint-scripts: could not find the repository root" >&2
-  exit 1
-fi
-work="$(mktemp -d)"
-if [[ "${work}" != /* ]]
-then
-  work="${PWD}/${work}"
-fi
-trap 'rm -rf "${work}"' EXIT
 
+# A shellcheck path given relative to the caller's folder is made absolute
+# before the lint moves to the repository root.
+shellcheck=""
 if [[ "$#" -gt 0 ]]
 then
   shellcheck="$1"
@@ -51,7 +46,94 @@ then
   then
     shellcheck="${PWD}/${shellcheck}"
   fi
-else
+fi
+
+work="$(mktemp -d)"
+if [[ "${work}" != /* ]]
+then
+  work="${PWD}/${work}"
+fi
+trap 'rm -rf "${work}"' EXIT
+
+cd "${root}"
+
+# A symbolic link would be skipped, or would check a file outside scripts/,
+# so scripts/ being a link, or any link under it, stops the lint.
+if [[ -L scripts ]]
+then
+  echo "lint-scripts: scripts is a symbolic link; replace it with the folder" >&2
+  exit 1
+fi
+if ! find scripts -type l -print0 >"${work}/links"
+then
+  echo "lint-scripts: could not look for links under scripts/" >&2
+  exit 1
+fi
+links=0
+while IFS= read -r -d '' link
+do
+  echo "lint-scripts: ${link} is a symbolic link; replace it with the file" >&2
+  links=1
+done <"${work}/links"
+if [[ "${links}" -ne 0 ]]
+then
+  exit 1
+fi
+
+# A file that is not named .sh would get no check, so it stops the lint.
+if ! find scripts -type f ! -name '*.sh' -print0 >"${work}/others"
+then
+  echo "lint-scripts: could not list the files under scripts/" >&2
+  exit 1
+fi
+others=0
+while IFS= read -r -d '' other
+do
+  echo "lint-scripts: ${other} does not end in .sh, so the lint would not check it; rename it to .sh" >&2
+  others=1
+done <"${work}/others"
+if [[ "${others}" -ne 0 ]]
+then
+  exit 1
+fi
+
+# One list for both checks: every .sh file under scripts/, NUL-separated and in
+# byte order, relative to the repository root.
+if ! find scripts -type f -name '*.sh' -print0 >"${work}/found" ||
+  ! LC_ALL=C sort -z "${work}/found" >"${work}/scripts"
+then
+  echo "lint-scripts: could not list the scripts" >&2
+  exit 1
+fi
+scripts=()
+while IFS= read -r -d '' script
+do
+  if [[ "${script##*/}" == -* ]]
+  then
+    echo "lint-scripts: ${script} starts with -, which a command can read as an option; rename it" >&2
+    exit 1
+  fi
+  scripts+=("${script}")
+done <"${work}/scripts"
+if [[ "${#scripts[@]}" -eq 0 ]]
+then
+  echo "lint-scripts: found no scripts under scripts/" >&2
+  exit 1
+fi
+
+syntax=0
+for script in "${scripts[@]}"
+do
+  /bin/bash -n "${script}" || syntax=1
+done
+if [[ "${syntax}" -ne 0 ]]
+then
+  echo "lint-scripts: bash -n failed, so shellcheck did not run" >&2
+  exit 1
+fi
+
+if [[ -z "${shellcheck}" ]]
+then
   system="$(uname -s)"
   machine="$(uname -m)"
   platform="${system} ${machine}"
@@ -93,59 +175,6 @@ fi
 if [[ $'\n'"${reported}"$'\n' != *$'\n'"version: ${version}"$'\n'* ]]
 then
   echo "lint-scripts: ${shellcheck} is not shellcheck ${version}" >&2
-  exit 1
-fi
-
-# One list for both checks: every .sh file under scripts/, NUL-separated and in
-# byte order, relative to the repository root.
-cd "${root}"
-# A symbolic link would be skipped, or would check a file outside scripts/,
-# so any link under scripts/ stops the lint.
-if ! find scripts -type l -print0 >"${work}/links"
-then
-  echo "lint-scripts: could not look for links under scripts/" >&2
-  exit 1
-fi
-links=0
-while IFS= read -r -d '' link
-do
-  echo "lint-scripts: ${link} is a symbolic link; replace it with the file" >&2
-  links=1
-done <"${work}/links"
-if [[ "${links}" -ne 0 ]]
-then
-  exit 1
-fi
-if ! find scripts -type f -name '*.sh' -print0 >"${work}/found" ||
-  ! LC_ALL=C sort -z "${work}/found" >"${work}/scripts"
-then
-  echo "lint-scripts: could not list the scripts" >&2
-  exit 1
-fi
-scripts=()
-while IFS= read -r -d '' script
-do
-  if [[ "${script##*/}" == -* ]]
-  then
-    echo "lint-scripts: ${script} starts with -, which a command can read as an option; rename it" >&2
-    exit 1
-  fi
-  scripts+=("${script}")
-done <"${work}/scripts"
-if [[ "${#scripts[@]}" -eq 0 ]]
-then
-  echo "lint-scripts: found no scripts under scripts/" >&2
-  exit 1
-fi
-
-syntax=0
-for script in "${scripts[@]}"
-do
-  /bin/bash -n "${script}" || syntax=1
-done
-if [[ "${syntax}" -ne 0 ]]
-then
-  echo "lint-scripts: bash -n failed, so shellcheck did not run" >&2
   exit 1
 fi
 
