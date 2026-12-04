@@ -22,7 +22,8 @@ repo="freedom-terminal/homebrew-tap"
 failures=0
 
 # Sets pr_json to one open pull request as JSON: number, branch, head commit,
-# and optionally the author and the repository that holds the branch. It sets
+# author and the repository that holds the branch. The last two arguments are
+# optional and default to the bot and this repository. It sets
 # a variable rather than printing, so no caller needs a command substitution,
 # where bash would run it without set -e.
 pr()
