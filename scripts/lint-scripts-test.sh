@@ -543,6 +543,21 @@ run_stopped "${work}/other-file"
 expect_output "lint-scripts: scripts/lib/release/helper does not end in .sh, so the lint would not check it; rename it to .sh"
 verdict "a file three folders down under scripts/ not named .sh stops the lint before anything runs" 1 "${status}"
 
+# A name that ends in sh without the dot, or that goes on after .sh, is not
+# named .sh either: a pattern that lost its dot or gained a star at its end
+# would let these files through without a check.
+make_tree "${work}/bash-file"
+printf '#!/bin/bash\necho "release"\n' >"${work}/bash-file/scripts/lib/release.bash"
+run_stopped "${work}/bash-file"
+expect_output "lint-scripts: scripts/lib/release.bash does not end in .sh, so the lint would not check it; rename it to .sh"
+verdict "a file named .bash under scripts/ stops the lint before anything runs" 1 "${status}"
+
+make_tree "${work}/backup-file"
+printf '#!/bin/bash\necho "check"\n' >"${work}/backup-file/scripts/lib/check.sh.bak"
+run_stopped "${work}/backup-file"
+expect_output "lint-scripts: scripts/lib/check.sh.bak does not end in .sh, so the lint would not check it; rename it to .sh"
+verdict "a file named .sh.bak under scripts/ stops the lint before anything runs" 1 "${status}"
+
 # The lint kept in another folder, beside a scripts/ folder with nothing in it,
 # stops before anything runs: there is nothing to check.
 mkdir -p "${work}/empty/tools" "${work}/empty/scripts"

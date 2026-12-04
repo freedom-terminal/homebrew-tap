@@ -119,6 +119,12 @@ markdown_files=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/spec.md "docs/ne
 # one below it, the Markdown files above, an empty folder named like each kind
 # of file, and Markdown and a symbolic link inside .git. Each list holds a name
 # with a capital letter, which byte order puts before the small letters.
+#
+# For each name pattern the script uses, the tree also holds a file that the
+# pattern would take if it lost its dot (notesrb, notesmd) or gained a star at
+# its end (notes.rb.bak, notes.md.bak); the script passes none of them on. Two
+# workflows, notes.yaml.yml and actionlint.yml.yml, are real .yml workflows
+# that a stop widened with a star at its end would refuse.
 make_tree()
 {
   local tree="$1"
@@ -130,15 +136,30 @@ make_tree()
   printf 'cask "upper" do\nend\n' >"${tree}/Casks/k/Upper.rb"
   printf 'cask "spaced" do\nend\n' >"${tree}/Casks/k/with space.rb"
   printf 'not a cask\n' >"${tree}/Casks/k/notes.txt"
+  printf 'not a cask\n' >"${tree}/Casks/k/notesrb"
+  printf 'not a cask\n' >"${tree}/Casks/k/notes.rb.bak"
   printf 'name: Bump\n' >"${tree}/.github/workflows/bump.yml"
   printf 'name: Tests\n' >"${tree}/.github/workflows/tests.yml"
   printf 'name: Upper\n' >"${tree}/.github/workflows/Upper.yml"
+  printf 'name: Notes\n' >"${tree}/.github/workflows/notes.yaml.yml"
+  printf 'name: Not actionlint\n' >"${tree}/.github/workflows/actionlint.yml.yml"
   printf 'not a workflow\n' >"${tree}/.github/workflows/notes.txt"
+  local name
+  for name in notesyml notesyaml notes.yml.bak notes.yaml.bak
+  do
+    printf 'not a workflow\n' >"${tree}/.github/workflows/${name}"
+  done
   printf 'not: a workflow\n' >"${tree}/.github/workflows/sub/notes.yml"
   local path
   for path in "${markdown_files[@]}"
   do
     printf '# Notes\n' >"${tree}/${path}"
+  done
+  local extension
+  for extension in md livemd markdown mdown mdwn mkd mkdn mkdown ronn scd workbook
+  do
+    printf 'not Markdown\n' >"${tree}/notes${extension}"
+    printf 'not Markdown\n' >"${tree}/notes.${extension}.bak"
   done
   printf '# Inside git\n' >"${tree}/.git/notes.md"
   ln -s notes.md "${tree}/.git/linked.md"
@@ -219,7 +240,7 @@ run_stopped()
 
 # What brew style gets for a whole tree, list by list, in byte order.
 cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb")
-workflow_arguments=(.github/workflows/Upper.yml .github/workflows/bump.yml .github/workflows/tests.yml)
+workflow_arguments=(.github/workflows/Upper.yml .github/workflows/actionlint.yml.yml .github/workflows/bump.yml .github/workflows/notes.yaml.yml .github/workflows/tests.yml)
 markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/guides/deep/page.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 full_arguments=(style -- "${cask_arguments[@]}" "${workflow_arguments[@]}" "${markdown_arguments[@]}")
 
@@ -334,7 +355,7 @@ expect_output "style-tap: found no cask files under Casks/"
 verdict "no cask file stops the script before brew runs, though another file is under Casks/" 1 "${status}"
 
 make_tree "${work}/no-workflows"
-rm "${work}/no-workflows/.github/workflows/bump.yml" "${work}/no-workflows/.github/workflows/tests.yml" "${work}/no-workflows/.github/workflows/Upper.yml"
+rm "${work}/no-workflows/.github/workflows/bump.yml" "${work}/no-workflows/.github/workflows/tests.yml" "${work}/no-workflows/.github/workflows/Upper.yml" "${work}/no-workflows/.github/workflows/notes.yaml.yml" "${work}/no-workflows/.github/workflows/actionlint.yml.yml"
 run_stopped "${work}/no-workflows"
 expect_output "style-tap: found no workflow files in .github/workflows/"
 verdict "no workflow file stops the script before brew runs, though another file is in .github/workflows/" 1 "${status}"
