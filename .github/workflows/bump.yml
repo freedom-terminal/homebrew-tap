@@ -6,10 +6,10 @@ on:
     # GitHub starts a scheduled run on a best-effort basis: a start can be late
     # or dropped under load, and GitHub names the top of the hour as a time of
     # high load, so the minute is away from it and from the quarter hours that
-    # many schedules use. With eight starts a day, a release reaches a bump
-    # pull request within about six hours even when one start is dropped.
-    # A run that finds every cask current opens nothing, and runs never overlap
-    # (see concurrency below).
+    # many schedules use. A release normally reaches a bump pull request within
+    # about three hours; a late or dropped start makes it later, and GitHub
+    # gives no upper bound for the delay. A run that finds every cask current
+    # opens nothing, and runs never overlap (see concurrency below).
     - cron: "41 */3 * * *"
   workflow_dispatch:
 
@@ -68,7 +68,12 @@ jobs:
           { brew livecheck --cask --json --tap="$TAP_NAME" || true; } | scripts/check-livecheck.sh
 
   # A separate job, so the script that starts the tests holds no write access
-  # to the repository contents or to pull requests.
+  # to the repository contents or to pull requests. By decision, each bump run
+  # starts the tests again on a bump pull request when no tests run for its
+  # head commit is queued, running, or ended in success or failure, for example
+  # when every run so far was cancelled, timed out or skipped: a retry of at
+  # most one start per open bump pull request per bump run, so up to eight a
+  # day, on free runners.
   start-tests:
     needs: bump
     if: ${{ !cancelled() }}

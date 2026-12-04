@@ -21,8 +21,10 @@ chmod +x "${work}/bin/gh"
 repo="freedom-terminal/homebrew-tap"
 failures=0
 
-# Prints one open pull request as JSON: number, branch, head commit, and
-# optionally the author and the repository that holds the branch.
+# Sets pr_json to one open pull request as JSON: number, branch, head commit,
+# and optionally the author and the repository that holds the branch. It sets
+# a variable rather than printing, so no caller needs a command substitution,
+# where bash would run it without set -e.
 pr()
 {
   local number="$1"
@@ -30,7 +32,7 @@ pr()
   local sha="$3"
   local login="${4:-github-actions[bot]}"
   local head_repo="${5:-${repo}}"
-  printf '{"number":%s,"user":{"login":"%s"},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"%s"}},"base":{"repo":{"full_name":"%s"}}}' \
+  printf -v pr_json '{"number":%s,"user":{"login":"%s"},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"%s"}},"base":{"repo":{"full_name":"%s"}}}' \
     "${number}" "${login}" "${branch}" "${sha}" "${head_repo}" "${repo}"
 }
 
@@ -76,12 +78,18 @@ run_case()
 }
 
 # The open pull requests the cases use, built once.
-koegaki="$(pr 1 bump-koegaki-1.13.13 aaa)"
-gamendori="$(pr 2 bump-gamendori-1.8 ccc)"
-readme_1="$(pr 1 fix-readme bbb)"
-readme_2="$(pr 2 fix-readme bbb)"
-other_author="$(pr 3 bump-gamendori-1.8 ccc someone)"
-fork_koegaki="$(pr 1 bump-koegaki-1.13.13 aaa 'github-actions[bot]' someone/homebrew-tap)"
+pr 1 bump-koegaki-1.13.13 aaa
+koegaki="${pr_json}"
+pr 2 bump-gamendori-1.8 ccc
+gamendori="${pr_json}"
+pr 1 fix-readme bbb
+readme_1="${pr_json}"
+pr 2 fix-readme bbb
+readme_2="${pr_json}"
+pr 3 bump-gamendori-1.8 ccc someone
+other_author="${pr_json}"
+pr 1 bump-koegaki-1.13.13 aaa 'github-actions[bot]' someone/homebrew-tap
+fork_koegaki="${pr_json}"
 
 STUB_PULLS_PAGE1='[]' run_case "no open pull requests" 0 ''
 
