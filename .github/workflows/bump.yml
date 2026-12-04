@@ -2,12 +2,23 @@ name: Bump
 
 on:
   schedule:
-    # Every day at 10:15 UTC.
-    - cron: "15 10 * * *"
+    # Every three hours, at 41 minutes past (00:41, 03:41 and so on, UTC).
+    # GitHub starts a scheduled run on a best-effort basis: a start can be late
+    # or dropped under load, and GitHub names the top of the hour as a time of
+    # high load, so the minute is away from it and from the quarter hours that
+    # many schedules use. With eight starts a day, a release reaches a bump
+    # pull request within about six hours even when one start is dropped.
+    # A run that finds every cask current opens nothing, and runs never overlap
+    # (see concurrency below).
+    - cron: "41 */3 * * *"
   workflow_dispatch:
 
 permissions: {}
 
+# At most one bump run at a time: a start while one runs waits, and a newer
+# waiting start replaces an older one. A second run for a version opens
+# nothing, because brew bump skips a version that a pull request already names
+# and the bump branch is pushed without force.
 concurrency:
   group: bump
   cancel-in-progress: false
