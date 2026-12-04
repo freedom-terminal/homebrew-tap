@@ -5,9 +5,12 @@
 #
 # Offline, stubs for curl, uname, shasum and tar come first on PATH or a stub
 # is named as the shellcheck to use, so nothing is downloaded. With --online,
-# two more cases download the pinned release itself, as the tests workflow
-# does: a clean tree passes, and a planted finding fails the lint with that
-# finding's whole report. --online needs an Apple silicon Mac.
+# one more case downloads the pinned release itself, as the tests workflow
+# does, and lints a tree of clean scripts and one planted finding: the lint
+# fails with that finding's whole report and nothing for the clean scripts.
+# One run serves both: the tests workflow's own lint step is the run on a
+# clean tree that must pass, so a second download would prove nothing more.
+# --online needs an Apple silicon Mac.
 #
 # The version, URL and sha256 below are written here on their own, not read
 # from lint-scripts.sh, so a change to the pin changes both files.
@@ -100,8 +103,10 @@ STUB
 # the binary it is given.
 printf '#!/bin/bash\necho "shellcheck from PATH ran"\n' >"${work}/bin/shellcheck"
 # A shellcheck to name: its --version reports STUB_VERSION or fails, and
-# otherwise it records whether SHELLCHECK_OPTS reached it and its arguments,
-# prints one finding and exits with STUB_STATUS.
+# otherwise it records whether SHELLCHECK_OPTS reached it, how many arguments
+# it got and each argument followed by a NUL, so a space or a newline inside a
+# name cannot pass for two arguments; then it prints one finding and exits with
+# STUB_STATUS.
 cat >"${work}/named-shellcheck" <<'STUB'
 #!/bin/bash
 if [[ "${1-}" == "--version" ]]
@@ -116,16 +121,18 @@ then
 fi
 {
   echo "SHELLCHECK_OPTS ${SHELLCHECK_OPTS-unset}"
-  printf '%s\n' "$@"
+  echo "$#"
+  printf '%s\0' "$@"
 } >"${STUB_LOG:?STUB_LOG must name the log}"
 echo "a finding from the named shellcheck"
 exit "${STUB_STATUS:?STUB_STATUS must name the status}"
 STUB
 chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bin/tar" "${work}/bin/shellcheck" "${work}/named-shellcheck"
 
-# Builds a repository tree with the lint script, a script beside it and one in
-# a folder below scripts/. In byte order they are scripts/a.sh,
-# scripts/lib/nested.sh and scripts/lint-scripts.sh.
+# Builds a repository tree with the lint script, a script beside it, one in a
+# folder below scripts/, one whose name holds a newline and one whose name
+# holds a space. In byte order they are scripts/a.sh, scripts/lib/nested.sh,
+# scripts/lint-scripts.sh, scripts/new<newline>line.sh and scripts/with space.sh.
 make_tree()
 {
   local tree="$1"
@@ -133,6 +140,8 @@ make_tree()
   cp "${scripts}/lint-scripts.sh" "${tree}/scripts/"
   printf '#!/bin/bash\necho "a"\n' >"${tree}/scripts/a.sh"
   printf '#!/bin/bash\necho "nested"\n' >"${tree}/scripts/lib/nested.sh"
+  printf '#!/bin/bash\necho "newline"\n' >"${tree}/scripts/new"$'\n'"line.sh"
+  printf '#!/bin/bash\necho "space"\n' >"${tree}/scripts/with space.sh"
 }
 
 # Writes the given lines, each a whole line, as the expected output.
@@ -142,6 +151,29 @@ expect_output()
   if [[ "$#" -gt 0 ]]
   then
     printf '%s\n' "$@" >"${work}/expected"
+  fi
+}
+
+# Writes what the named shellcheck logs for the given arguments when
+# SHELLCHECK_OPTS did not reach it: that line, the count, then each argument
+# followed by a NUL.
+expect_arguments()
+{
+  {
+    echo "SHELLCHECK_OPTS unset"
+    echo "$#"
+    printf '%s\0' "$@"
+  } >"${work}/expected"
+}
+
+# Copies a stub's log as the output to compare, or leaves the output empty
+# when the stub never ran, so a failing case cannot stop the test.
+copy_log()
+{
+  : >"${work}/out"
+  if [[ -e "$1" ]]
+  then
+    cp "$1" "${work}/out"
   fi
 }
 
@@ -158,12 +190,16 @@ verdict()
   else
     echo "FAIL ${name}: exit ${status}, expected ${expected_status}"
     echo "  expected output:"
-    sed 's/^/    /' "${work}/expected"
+    tr '\0' '|' <"${work}/expected" | sed 's/^/    /'
+    echo
     echo "  output:"
-    sed 's/^/    /' "${work}/out"
+    tr '\0' '|' <"${work}/out" | sed 's/^/    /'
+    echo
     failures=$((failures + 1))
   fi
 }
+
+tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/a.sh scripts/lib/nested.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
 
 make_tree "${work}/download-fails"
 status=0
@@ -240,8 +276,8 @@ status=0
 SHELLCHECK_OPTS="--severity=error" STUB_VERSION=0.12.0 STUB_STATUS=1 STUB_LOG="${work}/flags.log" PATH="${work}/bin:${PATH}" "${work}/flags/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "a finding from the named shellcheck"
 verdict "a named shellcheck of the pinned version decides the lint" 1 "${status}"
-expect_output "SHELLCHECK_OPTS unset" --norc --shell=bash --enable=all --external-sources scripts/a.sh scripts/lib/nested.sh scripts/lint-scripts.sh
-cp "${work}/flags.log" "${work}/out"
+expect_arguments "${tree_arguments[@]}"
+copy_log "${work}/flags.log"
 verdict "it gets --norc, the pinned flags and every script at any depth, without SHELLCHECK_OPTS" 0 0
 
 # A shellcheck path relative to the caller's folder still names that binary
@@ -272,20 +308,64 @@ fi
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script that bash -n rejects stops the lint before shellcheck" 1 "${status}"
 
+# A symbolic link under scripts/ stops the lint before shellcheck runs.
+make_tree "${work}/link"
+ln -s a.sh "${work}/link/scripts/lib/linked.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/link.log" PATH="${work}/bin:${PATH}" "${work}/link/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+if [[ -e "${work}/link.log" ]]
+then
+  echo "shellcheck ran" >>"${work}/out"
+fi
+expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with the file"
+verdict "a symbolic link under scripts/ stops the lint before shellcheck" 1 "${status}"
+
+# A script whose name starts with - stops the lint before shellcheck runs.
+make_tree "${work}/dash"
+printf '#!/bin/bash\necho "dash"\n' >"${work}/dash/scripts/lib/-x.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dash.log" PATH="${work}/bin:${PATH}" "${work}/dash/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+if [[ -e "${work}/dash.log" ]]
+then
+  echo "shellcheck ran" >>"${work}/out"
+fi
+expect_output "lint-scripts: scripts/lib/-x.sh starts with -, which a command can read as an option; rename it"
+verdict "a script whose name starts with - stops the lint before shellcheck" 1 "${status}"
+
+# A checkout whose folder name ends with a newline, beside one with the same
+# name without it: the lint checks the checkout it lives in.
+newline_tree="${work}/newline/tree"$'\n'
+make_tree "${newline_tree}"
+make_tree "${work}/newline/tree"
+printf '#!/bin/bash\necho "sibling"\n' >"${work}/newline/tree/scripts/sibling.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/newline.log" PATH="${work}/bin:${PATH}" "${newline_tree}/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "a checkout whose folder name ends with a newline runs the named shellcheck" 0 "${status}"
+expect_arguments "${tree_arguments[@]}"
+copy_log "${work}/newline.log"
+verdict "a checkout whose folder name ends with a newline is the one checked" 0 0
+
+# Run by a relative path while CDPATH names another folder that holds a
+# scripts/ folder, the lint still checks its own tree.
+make_tree "${work}/cdpath"
+mkdir -p "${work}/decoy/scripts"
+status=0
+(cd "${work}/cdpath" && CDPATH="${work}/decoy" STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/cdpath.log" PATH="${work}/bin:${PATH}" scripts/lint-scripts.sh "${work}/named-shellcheck") >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "with CDPATH set, a run by a relative path runs the named shellcheck" 0 "${status}"
+expect_arguments "${tree_arguments[@]}"
+copy_log "${work}/cdpath.log"
+verdict "with CDPATH set, a run by a relative path checks its own tree" 0 0
+
 if [[ "${1-}" == "--online" ]]
 then
-  make_tree "${work}/online-clean"
+  make_tree "${work}/online"
+  printf '%s\n' '#!/bin/bash' "echo ${dollar}1" >"${work}/online/scripts/lib/planted.sh"
   status=0
-  "${work}/online-clean/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
-  expect_output
-  verdict "online: the pinned release passes a clean tree" 0 "${status}"
-
-  make_tree "${work}/online-finding"
-  printf '%s\n' '#!/bin/bash' "echo ${dollar}1" >"${work}/online-finding/scripts/lib/planted.sh"
-  status=0
-  "${work}/online-finding/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+  "${work}/online/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
   expect_output "" "In scripts/lib/planted.sh line 2:" "echo ${dollar}1" "     ^-- SC2086 (info): Double quote to prevent globbing and word splitting." "" "Did you mean:" "echo \"${dollar}1\"" "" "For more information:" "  https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ..."
-  verdict "online: the pinned release reports a planted finding and fails" 1 "${status}"
+  verdict "online: the pinned release reports only the planted finding among clean scripts, and fails" 1 "${status}"
 fi
 
 if [[ "${failures}" -gt 0 ]]

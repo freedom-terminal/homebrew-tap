@@ -15,16 +15,22 @@ trap 'rm -rf "${work}"' EXIT
 failures=0
 
 mkdir -p "${work}/bin"
+# brew writes how many arguments it got, then each argument followed by a NUL,
+# so a space or a newline inside a name cannot pass for two arguments.
 cat >"${work}/bin/brew" <<'STUB'
 #!/bin/bash
-printf '%s\n' "$@" >"${STUB_LOG:?STUB_LOG must name the log}"
+{
+  echo "$#"
+  printf '%s\0' "$@"
+} >"${STUB_LOG:?STUB_LOG must name the log}"
 exit "${STUB_STATUS:-0}"
 STUB
 chmod +x "${work}/bin/brew"
 
-# Builds a tree with a cask at the top of Casks/ and one in a folder below it,
-# a workflow, a file below .github/workflows/ that is no workflow, Markdown at
-# the top and in a folder, and Markdown inside .git.
+# Builds a tree with casks at the top of Casks/ and in a folder below it, one
+# with a space in its name, a workflow, a file below .github/workflows/ that is
+# no workflow, Markdown files under several of rubocop-md's extensions, one
+# with a newline in its name, and Markdown inside .git.
 make_tree()
 {
   local tree="$1"
@@ -32,10 +38,14 @@ make_tree()
   cp "${scripts}/style-tap.sh" "${tree}/scripts/"
   printf 'cask "a" do\nend\n' >"${tree}/Casks/a.rb"
   printf 'cask "koegaki" do\nend\n' >"${tree}/Casks/k/koegaki.rb"
+  printf 'cask "spaced" do\nend\n' >"${tree}/Casks/k/with space.rb"
   printf 'name: Tests\n' >"${tree}/.github/workflows/tests.yml"
   printf 'not: a workflow\n' >"${tree}/.github/workflows/sub/notes.yml"
   printf '# Readme\n' >"${tree}/README.md"
   printf '# Spec\n' >"${tree}/docs/spec.md"
+  printf '# Two lines\n' >"${tree}/docs/new"$'\n'"line.md"
+  printf '# Notes\n' >"${tree}/notes.markdown"
+  printf '# Guide\n' >"${tree}/guide.mkd"
   printf '# Inside git\n' >"${tree}/.git/notes.md"
 }
 
@@ -46,6 +56,27 @@ expect_output()
   if [[ "$#" -gt 0 ]]
   then
     printf '%s\n' "$@" >"${work}/expected"
+  fi
+}
+
+# Writes the given arguments as the stub logs them: the count, then each
+# argument followed by a NUL.
+expect_arguments()
+{
+  {
+    echo "$#"
+    printf '%s\0' "$@"
+  } >"${work}/expected"
+}
+
+# Copies a stub's log as the output to compare, or leaves the output empty
+# when the stub never ran, so a failing case cannot stop the test.
+copy_log()
+{
+  : >"${work}/out"
+  if [[ -e "$1" ]]
+  then
+    cp "$1" "${work}/out"
   fi
 }
 
@@ -62,60 +93,120 @@ verdict()
   else
     echo "FAIL ${name}: exit ${status}, expected ${expected_status}"
     echo "  expected output:"
-    sed 's/^/    /' "${work}/expected"
+    tr '\0' '|' <"${work}/expected" | sed 's/^/    /'
+    echo
     echo "  output:"
-    sed 's/^/    /' "${work}/out"
+    tr '\0' '|' <"${work}/out" | sed 's/^/    /'
+    echo
     failures=$((failures + 1))
   fi
 }
 
+# Runs the copy of the script in the named tree with the stub brew and keeps
+# the whole output; a brew run is noted in the output. Sets status.
+run_tree()
+{
+  local tree="$1"
+  shift
+  status=0
+  (cd "${work}" && STUB_LOG="${tree}.log" PATH="${work}/bin:${PATH}" "$@" "${tree}/scripts/style-tap.sh") >"${work}/out" 2>&1 || status="$?"
+}
+
+# Runs a tree that must stop before brew runs, and adds a line when brew ran.
+run_stopped()
+{
+  run_tree "$@"
+  if [[ -e "$1.log" ]]
+  then
+    echo "brew ran" >>"${work}/out"
+  fi
+}
+
+full_arguments=(style -- Casks/a.rb Casks/k/koegaki.rb "Casks/k/with space.rb" .github/workflows/tests.yml README.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.markdown)
+
 make_tree "${work}/full"
-status=0
-STUB_LOG="${work}/full.log" PATH="${work}/bin:${PATH}" "${work}/full/scripts/style-tap.sh" >"${work}/out" 2>&1 || status="$?"
+run_tree "${work}/full"
 expect_output
 verdict "brew style runs quietly on the tree" 0 "${status}"
-expect_output style Casks/a.rb Casks/k/koegaki.rb .github/workflows/tests.yml README.md docs/spec.md
-cp "${work}/full.log" "${work}/out"
-verdict "every cask at any depth, every workflow and every Markdown file outside .git go to brew style" 0 0
+expect_arguments "${full_arguments[@]}"
+copy_log "${work}/full.log"
+verdict "every cask at any depth, every workflow and every Markdown file outside .git follow -- to brew style, each one argument" 0 0
 
 make_tree "${work}/status"
-status=0
-STUB_LOG="${work}/status.log" STUB_STATUS=3 PATH="${work}/bin:${PATH}" "${work}/status/scripts/style-tap.sh" >"${work}/out" 2>&1 || status="$?"
+run_tree "${work}/status" env STUB_STATUS=3
 expect_output
 verdict "the status of brew style is the status of the script" 3 "${status}"
 
 make_tree "${work}/yaml"
 printf 'name: Bump\n' >"${work}/yaml/.github/workflows/bump.yaml"
-status=0
-STUB_LOG="${work}/yaml.log" PATH="${work}/bin:${PATH}" "${work}/yaml/scripts/style-tap.sh" >"${work}/out" 2>&1 || status="$?"
-if [[ -e "${work}/yaml.log" ]]
-then
-  echo "brew ran" >>"${work}/out"
-fi
+run_stopped "${work}/yaml"
 expect_output "style-tap: .github/workflows/bump.yaml is named .yaml; brew style checks a workflow given as a file only when it is named .yml, so rename it"
 verdict "a workflow named .yaml stops the script before brew runs" 1 "${status}"
 
+make_tree "${work}/actionlint"
+printf 'name: actionlint\n' >"${work}/actionlint/.github/workflows/actionlint.yml"
+run_stopped "${work}/actionlint"
+expect_output "style-tap: .github/workflows/actionlint.yml makes brew style skip actionlint for every workflow, so rename it"
+verdict "a workflow named actionlint.yml stops the script before brew runs" 1 "${status}"
+
 make_tree "${work}/no-casks"
-rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/k/koegaki.rb"
-status=0
-STUB_LOG="${work}/no-casks.log" PATH="${work}/bin:${PATH}" "${work}/no-casks/scripts/style-tap.sh" >"${work}/out" 2>&1 || status="$?"
-if [[ -e "${work}/no-casks.log" ]]
-then
-  echo "brew ran" >>"${work}/out"
-fi
+rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/with space.rb"
+run_stopped "${work}/no-casks"
 expect_output "style-tap: found no cask files under Casks/"
 verdict "no cask file stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/no-workflows"
 rm "${work}/no-workflows/.github/workflows/tests.yml"
-status=0
-STUB_LOG="${work}/no-workflows.log" PATH="${work}/bin:${PATH}" "${work}/no-workflows/scripts/style-tap.sh" >"${work}/out" 2>&1 || status="$?"
-if [[ -e "${work}/no-workflows.log" ]]
-then
-  echo "brew ran" >>"${work}/out"
-fi
+run_stopped "${work}/no-workflows"
 expect_output "style-tap: found no workflow files in .github/workflows/"
 verdict "no workflow file stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/cask-link"
+ln -s a.rb "${work}/cask-link/Casks/k/linked.rb"
+run_stopped "${work}/cask-link"
+expect_output "style-tap: Casks/k/linked.rb is a symbolic link; replace it with the file"
+verdict "a symbolic link under Casks/ stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/workflow-link"
+ln -s tests.yml "${work}/workflow-link/.github/workflows/linked.yml"
+run_stopped "${work}/workflow-link"
+expect_output "style-tap: .github/workflows/linked.yml is a symbolic link; replace it with the file"
+verdict "a symbolic link in .github/workflows/ stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/markdown-link"
+ln -s ../README.md "${work}/markdown-link/docs/linked.md"
+run_stopped "${work}/markdown-link"
+expect_output "style-tap: docs/linked.md is a symbolic link; replace it with the file"
+verdict "a symbolic link with a Markdown name stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/dash"
+printf '# Options\n' >"${work}/dash/--except-cops=Cask,notes.md"
+run_stopped "${work}/dash"
+expect_output "style-tap: --except-cops=Cask,notes.md starts with -, which a command can read as an option; rename it"
+verdict "a file whose name starts with - stops the script before brew runs" 1 "${status}"
+
+# A checkout whose folder name ends with a newline, beside one with the same
+# name without it: the script checks the checkout it lives in.
+newline_tree="${work}/newline/tree"$'\n'
+make_tree "${newline_tree}"
+make_tree "${work}/newline/tree"
+printf 'cask "sibling" do\nend\n' >"${work}/newline/tree/Casks/sibling.rb"
+run_tree "${newline_tree}"
+expect_arguments "${full_arguments[@]}"
+copy_log "${newline_tree}.log"
+verdict "a checkout whose folder name ends with a newline is the one checked" 0 "${status}"
+
+# Run by a relative path while CDPATH names another folder that holds a
+# scripts/ folder, the script still checks its own tree.
+make_tree "${work}/cdpath"
+mkdir -p "${work}/decoy/scripts"
+status=0
+(cd "${work}/cdpath" && CDPATH="${work}/decoy" STUB_LOG="${work}/cdpath.log" PATH="${work}/bin:${PATH}" scripts/style-tap.sh) >"${work}/out" 2>&1 || status="$?"
+expect_output
+verdict "with CDPATH set, a run by a relative path is quiet" 0 "${status}"
+expect_arguments "${full_arguments[@]}"
+copy_log "${work}/cdpath.log"
+verdict "with CDPATH set, a run by a relative path checks its own tree" 0 0
 
 if [[ "${failures}" -gt 0 ]]
 then
