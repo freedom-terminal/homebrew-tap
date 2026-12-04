@@ -19,9 +19,10 @@ export LC_ALL=en_US.UTF-8
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
-# On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
-# exits 1 unless the script reached its end and set finished there. A cleanup
-# that fails changes no status.
+# On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
+# command before it, which is 0 after a success, so the trap exits 1 when that
+# status is 0 and the script did not reach its end and set finished there. A
+# cleanup that fails changes no status.
 finished=""
 on_exit()
 {
@@ -107,8 +108,10 @@ cp "${work}/fail-bin/find" "${work}/fail-bin/sort"
 chmod +x "${work}/fail-bin/find" "${work}/fail-bin/sort"
 
 # The Markdown files a tree holds outside .git: one under each of rubocop-md's
-# extensions, one with a newline in its name and one three folders down.
-markdown_files=(README.md docs/spec.md "docs/new"$'\n'"line.md" docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+# extensions, one with a newline in its name, one three folders down, and one
+# in .github, whose name starts like .git, so a search that leaves out more
+# than .git itself drops it.
+markdown_files=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/spec.md "docs/new"$'\n'"line.md" docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 
 # Builds a tree with casks at the top of Casks/, in a folder below it and three
 # folders down, one with a space in its name, a file under Casks/ that is no
@@ -217,7 +220,7 @@ run_stopped()
 # What brew style gets for a whole tree, list by list, in byte order.
 cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb")
 workflow_arguments=(.github/workflows/Upper.yml .github/workflows/bump.yml .github/workflows/tests.yml)
-markdown_arguments=(README.md docs/guides/deep/page.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/guides/deep/page.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 full_arguments=(style -- "${cask_arguments[@]}" "${workflow_arguments[@]}" "${markdown_arguments[@]}")
 
 make_tree "${work}/full"

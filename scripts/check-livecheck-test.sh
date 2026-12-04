@@ -11,9 +11,10 @@ unset CDPATH
 
 script="$(cd "$(dirname "$0")" && pwd)/check-livecheck.sh"
 work="$(mktemp -d)"
-# On bash 3.2 a stop by set -u runs the EXIT trap with status 0, so the trap
-# exits 1 unless the script reached its end and set finished there. A cleanup
-# that fails changes no status.
+# On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
+# command before it, which is 0 after a success, so the trap exits 1 when that
+# status is 0 and the script did not reach its end and set finished there. A
+# cleanup that fails changes no status.
 finished=""
 on_exit()
 {
