@@ -94,8 +94,9 @@ trap 'on_exit "$?"' EXIT
 
 markdown_names=(-name '*.md' -o -name '*.livemd' -o -name '*.markdown' -o -name '*.mdown' -o -name '*.mdwn' -o -name '*.mkd' -o -name '*.mkdn' -o -name '*.mkdown' -o -name '*.ronn' -o -name '*.scd' -o -name '*.workbook')
 
-# A symbolic link would be skipped, or would make brew style check a file
-# outside the tap or drop it, so any link outside .git stops the script.
+# The walks below start at the root, do not follow links and take files only,
+# so a symbolic link would be left out of every list; any link outside .git
+# stops the script instead.
 if ! find . -path ./.git -prune -o -type l -print0 >"${work}/links"
 then
   echo "style-tap: could not look for links" >&2
@@ -145,11 +146,11 @@ read_list()
 
 # Every list is built from a walk that starts at the checkout's root, so each
 # folder name in a listed path is spelled as it is on disk, and the folder
-# tests use exact case: a folder spelled casks or .github/Workflows on a disk
-# that ignores case gives an empty list instead of passing as Casks or
-# .github/workflows. The extension test ignores case, so a cask whose extension
-# is not .rb in small letters, such as x.RB, stops the script instead of being
-# left out.
+# tests use exact case: a folder spelled casks, .GitHub or .github/Workflows
+# gives an empty list on any disk, where a walk started from the folder's name
+# would, on a disk that ignores case, pass it as Casks or .github/workflows.
+# The extension test ignores case, so a cask whose extension is not .rb in
+# small letters, such as x.RB, stops the script instead of being left out.
 if ! find . -path ./.git -prune -o -type f -path './Casks/*' -iname '*.rb' -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/casks"
 then

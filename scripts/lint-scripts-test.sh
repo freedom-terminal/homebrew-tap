@@ -605,7 +605,9 @@ verdict "a script whose name holds pattern characters reaches shellcheck" 0 "${s
 # On a disk that ignores case, a scripts folder spelled Scripts on disk is
 # still read file by file: bash -n and shellcheck take each path as listed and
 # nothing in the lint tests the folder's spelling, so every script reaches the
-# named binary. On a disk that respects case the test says it did not run this.
+# named binary. The case runs the lint through the old spelling,
+# scripts/lint-scripts.sh, which only a disk that ignores case allows; on a
+# disk that respects case the test says it did not run this.
 : >"${work}/case-probe"
 if [[ -e "${work}/CASE-PROBE" ]]
 then
@@ -617,7 +619,7 @@ then
   copy_log "${work}/scripts-case.log"
   verdict "a scripts folder spelled Scripts on a disk that ignores case has every script reach shellcheck" 0 "${status}"
 else
-  echo "NOT RUN: the case for a folder spelled Scripts needs a disk that ignores case, and this one respects it"
+  echo "NOT RUN: the case for a folder spelled Scripts reaches it through the old spelling scripts/, which needs a disk that ignores case, and this one respects it"
 fi
 
 # The lint kept in another folder, beside a scripts/ folder with nothing in it,

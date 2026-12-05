@@ -407,8 +407,9 @@ run_stopped "${work}/folder-link"
 expect_output "style-tap: Casks/a/archive/shared is a symbolic link; replace it with what it points to"
 verdict "a link to a folder three folders down, its name matching no pattern, stops the script before brew runs" 1 "${status}"
 
-# .github linked to another folder: find would list the workflows through the
-# link and brew style would drop them, so the link stops the script.
+# .github linked to another folder stops the script at the link guard. The
+# walks from the root do not follow links, so without that guard the workflow
+# list would be empty and the stop for an empty list would fire instead.
 make_tree "${work}/github-link"
 mv "${work}/github-link/.github" "${work}/github-link/real-github"
 ln -s real-github "${work}/github-link/.github"
@@ -545,28 +546,31 @@ expect_arguments "${full_arguments[@]}"
 copy_log "${work}/plain-link.log"
 verdict "an ordinary checkout reached through a link is checked" 0 "${status}"
 
-# A folder renamed only in case, on a disk that ignores case as the macOS
-# runners' does, leaves its list empty, so the stop for an empty list fires:
-# each list is built from the disk's own spelling with folder tests in exact
-# case. On a disk that respects case such a rename gives a second folder, so
-# these cases cannot run there, and the test says so.
-: >"${work}/case-probe"
-if [[ -e "${work}/CASE-PROBE" ]]
-then
-  make_tree "${work}/renamed-workflows"
-  mv "${work}/renamed-workflows/.github/workflows" "${work}/renamed-workflows/.github/Workflows"
-  run_stopped "${work}/renamed-workflows"
-  expect_output "style-tap: found no workflow files in .github/workflows/"
-  verdict "a .github/Workflows folder on a disk that ignores case stops the script before brew runs" 1 "${status}"
+# A folder renamed only in case (Casks to casks, .github to .GitHub, workflows
+# to Workflows) leaves its list empty, so the stop for an empty list fires:
+# each list is built from a walk from the root, spelled as on disk, with folder
+# tests in exact case. This holds on every disk; on a disk that ignores case,
+# as the macOS runners' does (measured Dec 5, 2026), the renamed folder can
+# still be reached through its old spelling, which is how a walk started from
+# a named folder would let its files through. .GitHub is renamed whole, so a
+# walk started from ./.github fails the case too.
+make_tree "${work}/renamed-workflows"
+mv "${work}/renamed-workflows/.github/workflows" "${work}/renamed-workflows/.github/Workflows"
+run_stopped "${work}/renamed-workflows"
+expect_output "style-tap: found no workflow files in .github/workflows/"
+verdict "a folder spelled .github/Workflows stops the script before brew runs" 1 "${status}"
 
-  make_tree "${work}/renamed-casks"
-  mv "${work}/renamed-casks/Casks" "${work}/renamed-casks/casks"
-  run_stopped "${work}/renamed-casks"
-  expect_output "style-tap: found no cask files under Casks/"
-  verdict "a casks folder on a disk that ignores case stops the script before brew runs" 1 "${status}"
-else
-  echo "NOT RUN: the cases for .github/Workflows and casks/ need a disk that ignores case, and this one respects it"
-fi
+make_tree "${work}/renamed-github"
+mv "${work}/renamed-github/.github" "${work}/renamed-github/.GitHub"
+run_stopped "${work}/renamed-github"
+expect_output "style-tap: found no workflow files in .github/workflows/"
+verdict "a folder spelled .GitHub/workflows stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/renamed-casks"
+mv "${work}/renamed-casks/Casks" "${work}/renamed-casks/casks"
+run_stopped "${work}/renamed-casks"
+expect_output "style-tap: found no cask files under Casks/"
+verdict "a folder spelled casks stops the script before brew runs" 1 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the script checks the checkout it lives in.
