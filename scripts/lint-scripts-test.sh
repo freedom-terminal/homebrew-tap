@@ -8,8 +8,9 @@
 # use, so nothing is downloaded. With --online, one more case downloads the
 # pinned release itself, as the tests workflow does, and lints a tree of clean
 # scripts and two planted findings, one in a script three folders down and one
-# in a sourced script whose first line does not start with #!: the lint fails
-# with the whole reports of both findings and nothing for the clean scripts.
+# in a script whose first line does not start with #!, which the lint passes
+# to shellcheck directly like every other script: the lint fails with the
+# whole reports of both findings and nothing for the clean scripts.
 # One run serves both: the tests workflow's own lint step is the run on a
 # clean tree that must pass, so a second download would prove nothing more.
 # --online needs an Apple silicon Mac.
@@ -230,11 +231,13 @@ chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bi
 # with a capital letter, one in a folder below scripts/, one three folders
 # down, one whose name holds a newline and one whose name holds a space, and an
 # empty folder named like a script. The lint script is the only executable
-# file. The tree also holds a sourced library with no first line starting #!
-# (scripts/lib/common.sh), an empty script (scripts/lib/empty.sh) and a script
-# whose last line has no newline (scripts/lib/release/last-line.sh), so a lint
-# that took only the files with #!, the executable files, the files that are
-# not empty or the files that end in a newline would miss them. Two scripts
+# file. The tree also holds a script that only defines a function and whose
+# first line does not start with #! (scripts/lib/common.sh), an empty script
+# (scripts/lib/empty.sh) and a script whose last line has no newline
+# (scripts/lib/release/last-line.sh), all given to bash -n and shellcheck
+# directly like every other script, so a lint that took only the files whose
+# first line starts with #!, the executable files, the files that are not
+# empty or the files that end in a newline would miss them. Two scripts
 # differ only in punctuation (scripts/lib/a-b.sh and scripts/lib/a_b.sh) and
 # scripts/newline.sh differs from scripts/new<newline>line.sh only in the
 # newline, so a sort that merges lines whose letters or printing characters
@@ -537,11 +540,11 @@ run_stopped "${work}/syntax"
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
-# A sourced script whose first line does not start with #! goes through bash -n
-# as well.
-make_tree "${work}/syntax-sourced"
-printf 'if true\nthen\n' >"${work}/syntax-sourced/scripts/lib/broken.sh"
-run_stopped "${work}/syntax-sourced"
+# A script whose first line does not start with #! goes through bash -n as
+# well.
+make_tree "${work}/syntax-no-hashbang"
+printf 'if true\nthen\n' >"${work}/syntax-no-hashbang/scripts/lib/broken.sh"
+run_stopped "${work}/syntax-no-hashbang"
 expect_output "scripts/lib/broken.sh: line 3: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script with no #! line that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
@@ -919,9 +922,9 @@ done
 if [[ "${1-}" == "--online" ]]
 then
   # The first planted finding sits three folders down, so the real lint must
-  # reach that depth to report it. The second sits in a sourced script whose
-  # first line does not start with #!, so the real lint must check that file
-  # too, as bash.
+  # reach that depth to report it. The second sits in a script whose first
+  # line does not start with #!, which the lint gives to shellcheck directly, so
+  # the real lint must check that file too, as bash.
   make_tree "${work}/online"
   printf '%s\n' '#!/bin/bash' "echo ${dollar}1" >"${work}/online/scripts/lib/release/planted.sh"
   printf '%s\n' 'say_first()' '{' "  echo ${dollar}1" '}' >"${work}/online/scripts/lib/sourced.sh"
