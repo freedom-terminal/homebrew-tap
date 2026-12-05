@@ -118,7 +118,7 @@ fi
 links=0
 while IFS= read -r -d '' link
 do
-  echo "lint-scripts: ${link} is a symbolic link; replace it with what it points to" >&2
+  echo "lint-scripts: ${link} is a symbolic link; replace it with what it points to, or remove it" >&2
   links=1
 done <"${work}/links"
 if [[ "${links}" -ne 0 ]]
@@ -135,7 +135,7 @@ fi
 others=0
 while IFS= read -r -d '' other
 do
-  echo "lint-scripts: ${other} does not end in .sh, so the lint would not check it; rename it to .sh" >&2
+  echo "lint-scripts: ${other} does not end in .sh, so the lint would not check it; rename it to a name that ends in .sh and does not start with -" >&2
   others=1
 done <"${work}/others"
 if [[ "${others}" -ne 0 ]]

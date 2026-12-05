@@ -377,11 +377,26 @@ run_stopped "${work}/yaml"
 expect_output "style-tap: .github/workflows/bump.yaml is named .yaml; this script passes workflows named .yml only; rename it to .yml"
 verdict "a workflow named .yaml stops the script before brew runs" 1 "${status}"
 
-make_tree "${work}/actionlint"
-printf 'name: actionlint\n' >"${work}/actionlint/.github/workflows/actionlint.yml"
-run_stopped "${work}/actionlint"
-expect_output "style-tap: .github/workflows/actionlint.yml is named actionlint.yml; this script passes no workflow by that name; rename it"
-verdict "a workflow named actionlint.yml stops the script before brew runs" 1 "${status}"
+# A workflow named actionlint stops the script whatever the case of its
+# extension, and the stop for that name comes before the stops for the
+# extension, so its message gives a name that passes: renamed as the message
+# says, the tree is checked with the renamed workflow.
+actionlint_case=0
+for actionlint_name in actionlint.yml actionlint.yaml actionlint.YML
+do
+  actionlint_case=$((actionlint_case + 1))
+  make_tree "${work}/actionlint-${actionlint_case}"
+  printf 'name: actionlint\n' >"${work}/actionlint-${actionlint_case}/.github/workflows/${actionlint_name}"
+  run_stopped "${work}/actionlint-${actionlint_case}"
+  expect_output "style-tap: .github/workflows/${actionlint_name} is named actionlint; this script passes no workflow by that name; rename it, for example to lint-workflows.yml"
+  verdict "a workflow named ${actionlint_name} stops the script before brew runs" 1 "${status}"
+
+  mv "${work}/actionlint-${actionlint_case}/.github/workflows/${actionlint_name}" "${work}/actionlint-${actionlint_case}/.github/workflows/lint-workflows.yml"
+  run_tree "${work}/actionlint-${actionlint_case}"
+  expect_arguments "${work}/actionlint-${actionlint_case}" style -- "${cask_arguments[@]}" .github/workflows/Upper.yml .github/workflows/a-b.yml .github/workflows/a_b.yml .github/workflows/actionlint.yml.yml .github/workflows/bump.yml .github/workflows/lint-workflows.yml .github/workflows/notes.yaml.yml .github/workflows/tests.yml "${markdown_arguments[@]}"
+  copy_log "${work}/actionlint-${actionlint_case}.log"
+  verdict "${actionlint_name} renamed to lint-workflows.yml, as the message says, is checked with the other workflows" 0 "${status}"
+done
 
 make_tree "${work}/no-casks"
 for path in "${cask_arguments[@]}"
@@ -408,29 +423,36 @@ make_tree "${work}/cask-link"
 ln -s ../a.rb "${work}/cask-link/Casks/k/linked.rb"
 run_stopped "${work}/cask-link"
 [[ -f "${work}/cask-link/Casks/k/linked.rb" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
-expect_output "style-tap: Casks/k/linked.rb is a symbolic link; replace it with what it points to"
+expect_output "style-tap: Casks/k/linked.rb is a symbolic link; replace it with what it points to, or remove it"
 verdict "a symbolic link to an existing file under Casks/ stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/workflow-link"
 ln -s tests.yml "${work}/workflow-link/.github/workflows/linked.yml"
 run_stopped "${work}/workflow-link"
 [[ -f "${work}/workflow-link/.github/workflows/linked.yml" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
-expect_output "style-tap: .github/workflows/linked.yml is a symbolic link; replace it with what it points to"
+expect_output "style-tap: .github/workflows/linked.yml is a symbolic link; replace it with what it points to, or remove it"
 verdict "a symbolic link in .github/workflows/ stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/markdown-link"
 ln -s ../README.md "${work}/markdown-link/docs/linked.md"
 run_stopped "${work}/markdown-link"
 [[ -f "${work}/markdown-link/docs/linked.md" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
-expect_output "style-tap: docs/linked.md is a symbolic link; replace it with what it points to"
+expect_output "style-tap: docs/linked.md is a symbolic link; replace it with what it points to, or remove it"
 verdict "a symbolic link with a Markdown name stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/dangling-link"
 ln -s missing.rb "${work}/dangling-link/Casks/k/dangling.rb"
 run_stopped "${work}/dangling-link"
 [[ ! -e "${work}/dangling-link/Casks/k/dangling.rb" ]] || echo "the fixture link is not dangling" >>"${work}/out"
-expect_output "style-tap: Casks/k/dangling.rb is a symbolic link; replace it with what it points to"
+expect_output "style-tap: Casks/k/dangling.rb is a symbolic link; replace it with what it points to, or remove it"
 verdict "a dangling symbolic link under Casks/ stops the script before brew runs" 1 "${status}"
+# A dangling link points to nothing to put in its place; removed, as the
+# message allows, it lets the tree through.
+rm "${work}/dangling-link/Casks/k/dangling.rb"
+run_tree "${work}/dangling-link"
+expect_arguments "${work}/dangling-link" "${full_arguments[@]}"
+copy_log "${work}/dangling-link.log"
+verdict "with the dangling link removed, as the message says, the tree is checked" 0 "${status}"
 
 # This link sits three folders down and its name matches no cask, workflow or
 # Markdown name.
@@ -438,7 +460,7 @@ make_tree "${work}/folder-link"
 ln -s ../../k "${work}/folder-link/Casks/a/archive/shared"
 run_stopped "${work}/folder-link"
 [[ -d "${work}/folder-link/Casks/a/archive/shared" ]] || echo "the fixture link does not reach a folder" >>"${work}/out"
-expect_output "style-tap: Casks/a/archive/shared is a symbolic link; replace it with what it points to"
+expect_output "style-tap: Casks/a/archive/shared is a symbolic link; replace it with what it points to, or remove it"
 verdict "a link to a folder three folders down, its name matching no pattern, stops the script before brew runs" 1 "${status}"
 
 # .github linked to another folder stops the script at the link guard. The
@@ -448,7 +470,7 @@ make_tree "${work}/github-link"
 mv "${work}/github-link/.github" "${work}/github-link/real-github"
 ln -s real-github "${work}/github-link/.github"
 run_stopped "${work}/github-link"
-expect_output "style-tap: .github is a symbolic link; replace it with what it points to"
+expect_output "style-tap: .github is a symbolic link; replace it with what it points to, or remove it"
 verdict ".github linked to another folder stops the script before brew runs" 1 "${status}"
 
 # Casks linked to another folder stops the script as well.
@@ -456,7 +478,7 @@ make_tree "${work}/casks-link"
 mv "${work}/casks-link/Casks" "${work}/casks-link/real-casks"
 ln -s real-casks "${work}/casks-link/Casks"
 run_stopped "${work}/casks-link"
-expect_output "style-tap: Casks is a symbolic link; replace it with what it points to"
+expect_output "style-tap: Casks is a symbolic link; replace it with what it points to, or remove it"
 verdict "Casks linked to another folder stops the script before brew runs" 1 "${status}"
 
 # A file named .rubocop at the checkout's root stops the script before brew
@@ -502,6 +524,19 @@ mkfifo "${work}/rubocop-pipe/.rubocop"
 run_stopped "${work}/rubocop-pipe"
 expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
 verdict "a named pipe named .rubocop at the root stops the script before brew runs" 1 "${status}"
+
+# A .rubocop that is a symbolic link to a file gets the .rubocop stop, not the
+# link stop, so doing what the message says (remove it) lets the tree through.
+make_tree "${work}/rubocop-link"
+ln -s README.md "${work}/rubocop-link/.rubocop"
+run_stopped "${work}/rubocop-link"
+expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
+verdict "a .rubocop that links to a file stops the script with the .rubocop message before brew runs" 1 "${status}"
+rm "${work}/rubocop-link/.rubocop"
+run_tree "${work}/rubocop-link"
+expect_arguments "${work}/rubocop-link" "${full_arguments[@]}"
+copy_log "${work}/rubocop-link.log"
+verdict "with the linked .rubocop removed, as the message says, the tree is checked" 0 "${status}"
 
 make_tree "${work}/rubocop-folder"
 mkdir -p "${work}/rubocop-folder/.rubocop"

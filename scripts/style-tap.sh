@@ -20,10 +20,11 @@
 # underscore, dash and slash, no folder or file name in it starts with -, and
 # the file's own name does not start with a dot (a folder such as .github/ is
 # fine). It passes casks named .rb and workflows named .yml only, in small
-# letters, and no workflow named actionlint.yml. It also stops on an empty list
-# of casks or workflows, on a symbolic link anywhere outside .git (a linked
-# Casks/, .github/ or .github/workflows/ folder, links among the files it
-# looks for and links to folders on the way to them), and on a checkout folder
+# letters, and no workflow named actionlint, whatever the case of its
+# extension. It also stops on an empty list of casks or workflows, on a
+# symbolic link anywhere outside .git (a linked Casks/, .github/ or
+# .github/workflows/ folder, links among the files it looks for and links to
+# folders on the way to them), and on a checkout folder
 # whose physical path holds one of * ? [ ] { } or \. It lists the files from a
 # walk of the checkout, so each folder name is spelled as on disk, and it takes
 # casks only under a folder spelled Casks and workflows only in one spelled
@@ -117,6 +118,19 @@ trap 'on_exit "$?"' EXIT
 
 markdown_names=(-name '*.md' -o -name '*.livemd' -o -name '*.markdown' -o -name '*.mdown' -o -name '*.mdwn' -o -name '*.mkd' -o -name '*.mkdn' -o -name '*.mkdown' -o -name '*.ronn' -o -name '*.scd' -o -name '*.workbook')
 
+# This script does not run with a file named .rubocop at the checkout's root:
+# RuboCop reads extra options from such a file in the folder it runs in, and
+# options such as --changed can leave the file list empty (see ArgumentsFile in
+# RuboCop). For a checkout that is not inside another installed tap or
+# Homebrew's Library folder, brew style runs RuboCop in this root (see
+# style.rb). A folder named .rubocop is fine. This comes before the link guard,
+# so a .rubocop that is a link to a file gets this stop, whose removal passes.
+if [[ -e .rubocop && ! -d .rubocop ]]
+then
+  echo "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it" >&2
+  exit 1
+fi
+
 # The walks below start at the root, do not follow links and take files only,
 # so a symbolic link would be left out of every list; any link outside .git
 # stops the script instead.
@@ -128,23 +142,11 @@ fi
 links=0
 while IFS= read -r -d '' link
 do
-  echo "style-tap: ${link#./} is a symbolic link; replace it with what it points to" >&2
+  echo "style-tap: ${link#./} is a symbolic link; replace it with what it points to, or remove it" >&2
   links=1
 done <"${work}/links"
 if [[ "${links}" -ne 0 ]]
 then
-  exit 1
-fi
-
-# This script does not run with a file named .rubocop at the checkout's root:
-# RuboCop reads extra options from such a file in the folder it runs in, and
-# options such as --changed can leave the file list empty (see ArgumentsFile in
-# RuboCop). For a checkout that is not inside another installed tap or
-# Homebrew's Library folder, brew style runs RuboCop in this root (see
-# style.rb). A folder named .rubocop is fine.
-if [[ -e .rubocop && ! -d .rubocop ]]
-then
-  echo "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it" >&2
   exit 1
 fi
 
@@ -211,7 +213,10 @@ fi
 # The workflows are the files directly in .github/workflows (depth 3 from the
 # root), listed in any case too, so a workflow whose extension is not .yml in
 # small letters, such as x.YML or x.yaml, stops the script instead of being
-# left out, and so does a workflow named actionlint.yml.
+# left out. A workflow named actionlint, whatever the case of its extension,
+# stops it as well: Homebrew skips actionlint for every workflow when one is
+# named actionlint.yml (see style.rb). That test comes first, so its message
+# gives a name that passes, where renaming actionlint.yaml to .yml would not.
 if ! find . -maxdepth 3 -path ./.git -prune -o -type f -path './.github/workflows/*' \( -iname '*.yml' -o -iname '*.yaml' \) -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/workflows"
 then
@@ -222,6 +227,11 @@ read_list "${work}/workflows"
 workflows=(${list_items[@]+"${list_items[@]}"})
 for path in ${workflows[@]+"${workflows[@]}"}
 do
+  if [[ "${path%.*}" == .github/workflows/actionlint ]]
+  then
+    echo "style-tap: ${path} is named actionlint; this script passes no workflow by that name; rename it, for example to lint-workflows.yml" >&2
+    exit 1
+  fi
   if [[ "${path}" != *.yml && "${path}" != *.yaml ]]
   then
     echo "style-tap: ${path} is named .${path##*.}; this script passes workflows named .yml only; rename it to .yml" >&2
@@ -230,11 +240,6 @@ do
   if [[ "${path}" == *.yaml ]]
   then
     echo "style-tap: ${path} is named .yaml; this script passes workflows named .yml only; rename it to .yml" >&2
-    exit 1
-  fi
-  if [[ "${path}" == .github/workflows/actionlint.yml ]]
-  then
-    echo "style-tap: ${path} is named actionlint.yml; this script passes no workflow by that name; rename it" >&2
     exit 1
   fi
 done

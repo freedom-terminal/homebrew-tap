@@ -568,15 +568,23 @@ make_tree "${work}/link"
 ln -s ../a.sh "${work}/link/scripts/lib/linked.sh"
 run_stopped "${work}/link"
 [[ -f "${work}/link/scripts/lib/linked.sh" ]] || echo "the fixture link does not reach an existing file" >>"${work}/out"
-expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with what it points to"
+expect_output "lint-scripts: scripts/lib/linked.sh is a symbolic link; replace it with what it points to, or remove it"
 verdict "a symbolic link to an existing file under scripts/ stops the lint before anything runs" 1 "${status}"
 
 make_tree "${work}/dangling"
 ln -s missing.sh "${work}/dangling/scripts/lib/dangling.sh"
 run_stopped "${work}/dangling"
 [[ ! -e "${work}/dangling/scripts/lib/dangling.sh" ]] || echo "the fixture link is not dangling" >>"${work}/out"
-expect_output "lint-scripts: scripts/lib/dangling.sh is a symbolic link; replace it with what it points to"
+expect_output "lint-scripts: scripts/lib/dangling.sh is a symbolic link; replace it with what it points to, or remove it"
 verdict "a dangling symbolic link under scripts/ stops the lint before anything runs" 1 "${status}"
+# A dangling link points to nothing to put in its place; removed, as the
+# message allows, it lets every script reach the named shellcheck.
+rm "${work}/dangling/scripts/lib/dangling.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dangling.log" PATH="${work}/bin:${PATH}" "${work}/dangling/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_arguments "${work}/dangling" "${tree_arguments[@]}"
+copy_log "${work}/dangling.log"
+verdict "with the dangling link removed, as the message says, every script is checked" 0 "${status}"
 
 # This link sits three folders down and its name does not end in .sh.
 make_tree "${work}/folder-link"
@@ -585,7 +593,7 @@ printf '#!/bin/bash\necho "shared"\n' >"${work}/folder-link/shared/shared.sh"
 ln -s ../../../shared "${work}/folder-link/scripts/lib/release/shared"
 run_stopped "${work}/folder-link"
 [[ -d "${work}/folder-link/scripts/lib/release/shared" ]] || echo "the fixture link does not reach a folder" >>"${work}/out"
-expect_output "lint-scripts: scripts/lib/release/shared is a symbolic link; replace it with what it points to"
+expect_output "lint-scripts: scripts/lib/release/shared is a symbolic link; replace it with what it points to, or remove it"
 verdict "a link to a folder three folders down, its name not ending in .sh, stops the lint before anything runs" 1 "${status}"
 
 # A script whose name starts with - stops the lint before anything runs.
@@ -594,6 +602,21 @@ printf '#!/bin/bash\necho "dash"\n' >"${work}/dash/scripts/lib/-x.sh"
 run_stopped "${work}/dash"
 expect_output "lint-scripts: scripts/lib/-x.sh starts with -, which this script's naming rule does not allow; rename it"
 verdict "a script whose name starts with - stops the lint before anything runs" 1 "${status}"
+
+# A file that neither ends in .sh nor has a name that may start a script gets
+# the message for files not named .sh, which names both rules, so renamed as it
+# says (here to x.sh) the file is checked with the other scripts.
+make_tree "${work}/dash-other"
+printf '#!/bin/bash\necho "dash"\n' >"${work}/dash-other/scripts/lib/-x"
+run_stopped "${work}/dash-other"
+expect_output "lint-scripts: scripts/lib/-x does not end in .sh, so the lint would not check it; rename it to a name that ends in .sh and does not start with -"
+verdict "a file whose name starts with - and does not end in .sh stops the lint before anything runs" 1 "${status}"
+mv "${work}/dash-other/scripts/lib/-x" "${work}/dash-other/scripts/lib/x.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dash-other.log" PATH="${work}/bin:${PATH}" "${work}/dash-other/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_arguments "${work}/dash-other" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/a-b.sh scripts/lib/a_b.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lib/x.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" scripts/newline.sh "scripts/with space.sh"
+copy_log "${work}/dash-other.log"
+verdict "renamed as the message says, the file is checked with the other scripts" 0 "${status}"
 
 # scripts/ linked to another folder stops the lint before anything runs; run
 # by a path through that link, the lint stops on the folder it was called
@@ -690,7 +713,7 @@ verdict "scripts/lint-scripts.sh being a link inside the checkout stops the lint
 make_tree "${work}/other-file"
 printf '#!/bin/bash\necho "helper"\n' >"${work}/other-file/scripts/lib/release/helper"
 run_stopped "${work}/other-file"
-expect_output "lint-scripts: scripts/lib/release/helper does not end in .sh, so the lint would not check it; rename it to .sh"
+expect_output "lint-scripts: scripts/lib/release/helper does not end in .sh, so the lint would not check it; rename it to a name that ends in .sh and does not start with -"
 verdict "a file three folders down under scripts/ not named .sh stops the lint before anything runs" 1 "${status}"
 
 # A name that ends in sh without the dot, or that goes on after .sh, is not
@@ -699,13 +722,13 @@ verdict "a file three folders down under scripts/ not named .sh stops the lint b
 make_tree "${work}/bash-file"
 printf '#!/bin/bash\necho "release"\n' >"${work}/bash-file/scripts/lib/release.bash"
 run_stopped "${work}/bash-file"
-expect_output "lint-scripts: scripts/lib/release.bash does not end in .sh, so the lint would not check it; rename it to .sh"
+expect_output "lint-scripts: scripts/lib/release.bash does not end in .sh, so the lint would not check it; rename it to a name that ends in .sh and does not start with -"
 verdict "a file named .bash under scripts/ stops the lint before anything runs" 1 "${status}"
 
 make_tree "${work}/backup-file"
 printf '#!/bin/bash\necho "check"\n' >"${work}/backup-file/scripts/lib/check.sh.bak"
 run_stopped "${work}/backup-file"
-expect_output "lint-scripts: scripts/lib/check.sh.bak does not end in .sh, so the lint would not check it; rename it to .sh"
+expect_output "lint-scripts: scripts/lib/check.sh.bak does not end in .sh, so the lint would not check it; rename it to a name that ends in .sh and does not start with -"
 verdict "a file named .sh.bak under scripts/ stops the lint before anything runs" 1 "${status}"
 
 # The match is in small letters: release.SH is not named .sh either, though a
@@ -713,7 +736,7 @@ verdict "a file named .sh.bak under scripts/ stops the lint before anything runs
 make_tree "${work}/caps-file"
 printf '#!/bin/bash\necho "release"\n' >"${work}/caps-file/scripts/lib/release.SH"
 run_stopped "${work}/caps-file"
-expect_output "lint-scripts: scripts/lib/release.SH does not end in .sh, so the lint would not check it; rename it to .sh"
+expect_output "lint-scripts: scripts/lib/release.SH does not end in .sh, so the lint would not check it; rename it to a name that ends in .sh and does not start with -"
 verdict "a file named .SH under scripts/ stops the lint before anything runs" 1 "${status}"
 
 # bash -n and shellcheck take a script by its path, whatever its name, so a
