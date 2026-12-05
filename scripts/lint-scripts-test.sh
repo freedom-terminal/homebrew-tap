@@ -140,11 +140,12 @@ STUB
 printf '#!/bin/bash\necho "shellcheck from PATH ran"\n' >"${work}/bin/shellcheck"
 # A shellcheck to name: every call, --version included, first adds a line to
 # STUB_LOG.calls, so a case can show that nothing ran. Its --version reports
-# STUB_VERSION or fails, and
-# otherwise it records whether SHELLCHECK_OPTS reached it, how many arguments
-# it got and each argument followed by a NUL, so a space or a newline inside a
-# name cannot pass for two arguments; then it prints one finding and exits with
-# STUB_STATUS.
+# STUB_VERSION or fails, and otherwise it records the physical folder it runs
+# in (the x keeps a newline that ends the folder's name, which a command
+# substitution would strip), whether SHELLCHECK_OPTS reached it, how many
+# arguments it got and each argument followed by a NUL, so a space or a
+# newline inside a name cannot pass for two arguments; then it prints one
+# finding and exits with STUB_STATUS.
 cat >"${work}/named-shellcheck" <<'STUB'
 #!/bin/bash
 echo "called with ${1-no argument}" >>"${STUB_LOG:?STUB_LOG must name the log}.calls"
@@ -158,7 +159,11 @@ then
   printf 'ShellCheck - shell script analysis tool\nversion: %s\nlicense: GNU General Public License, version 3\n' "${STUB_VERSION}"
   exit 0
 fi
+folder="$(pwd -P && echo x)"
+folder="${folder%x}"
+folder="${folder%$'\n'}"
 {
+  printf '%s\0' "${folder}"
   echo "SHELLCHECK_OPTS ${SHELLCHECK_OPTS-unset}"
   echo "$#"
   printf '%s\0' "$@"
@@ -249,12 +254,25 @@ expect_output()
   fi
 }
 
-# Writes what the named shellcheck logs for the given arguments when
-# SHELLCHECK_OPTS did not reach it: that line, the count, then each argument
-# followed by a NUL.
+# Sets physical_root to the physical path of the named folder, keeping a
+# newline that ends its name.
+physical_of()
+{
+  physical_root="$(cd "$1" && pwd -P && echo x)"
+  physical_root="${physical_root%x}"
+  physical_root="${physical_root%$'\n'}"
+}
+
+# Writes what the named shellcheck logs when run in the named tree with the
+# given arguments and without SHELLCHECK_OPTS: the tree's physical root
+# followed by a NUL, that line, the count, then each argument followed by a
+# NUL.
 expect_arguments()
 {
+  physical_of "$1"
+  shift
   {
+    printf '%s\0' "${physical_root}"
     echo "SHELLCHECK_OPTS unset"
     echo "$#"
     printf '%s\0' "$@"
@@ -449,7 +467,7 @@ status=0
 SHELLCHECK_OPTS="--severity=error" STUB_VERSION=0.12.0 STUB_STATUS=1 STUB_LOG="${work}/flags.log" PATH="${work}/bin:${PATH}" "${work}/flags/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "a finding from the named shellcheck"
 verdict "a named shellcheck of the pinned version decides the lint" 1 "${status}"
-expect_arguments "${tree_arguments[@]}"
+expect_arguments "${work}/flags" "${tree_arguments[@]}"
 copy_log "${work}/flags.log"
 verdict "it gets --norc, the pinned flags and every script at any depth, without SHELLCHECK_OPTS" 0 0
 
@@ -587,7 +605,7 @@ printf '#!/bin/bash\necho "hidden"\n' >"${work}/hidden/scripts/lib/.hidden.sh"
 printf '#!/bin/bash\necho "dot"\n' >"${work}/hidden/scripts/lib/.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/hidden.log" PATH="${work}/bin:${PATH}" "${work}/hidden/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-expect_arguments --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/.hidden.sh scripts/lib/.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+expect_arguments "${work}/hidden" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/.hidden.sh scripts/lib/.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
 copy_log "${work}/hidden.log"
 verdict "a script whose name starts with a dot, or is only .sh, reaches shellcheck" 0 "${status}"
 
@@ -598,7 +616,7 @@ make_tree "${work}/pattern-name"
 printf '#!/bin/bash\necho "pattern"\n' >"${work}/pattern-name/scripts/lib/[x]*.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/pattern-name.log" PATH="${work}/bin:${PATH}" "${work}/pattern-name/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-expect_arguments --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+expect_arguments "${work}/pattern-name" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
 copy_log "${work}/pattern-name.log"
 verdict "a script whose name holds pattern characters reaches shellcheck" 0 "${status}"
 
@@ -615,7 +633,7 @@ then
   mv "${work}/scripts-case/scripts" "${work}/scripts-case/Scripts"
   status=0
   STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/scripts-case.log" PATH="${work}/bin:${PATH}" "${work}/scripts-case/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-  expect_arguments "${tree_arguments[@]}"
+  expect_arguments "${work}/scripts-case" "${tree_arguments[@]}"
   copy_log "${work}/scripts-case.log"
   verdict "a scripts folder spelled Scripts on a disk that ignores case has every script reach shellcheck" 0 "${status}"
 else
@@ -677,7 +695,7 @@ status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/newline.log" PATH="${work}/bin:${PATH}" "${newline_tree}/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
 expect_output "a finding from the named shellcheck"
 verdict "a checkout whose folder name ends with a newline runs the named shellcheck" 0 "${status}"
-expect_arguments "${tree_arguments[@]}"
+expect_arguments "${newline_tree}" "${tree_arguments[@]}"
 copy_log "${work}/newline.log"
 verdict "a checkout whose folder name ends with a newline is the one checked" 0 0
 
@@ -689,9 +707,23 @@ status=0
 (cd "${work}/cdpath" && CDPATH="${work}/decoy" STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/cdpath.log" PATH="${work}/bin:${PATH}" scripts/lint-scripts.sh "${work}/named-shellcheck") >"${work}/out" 2>&1 || status="$?"
 expect_output "a finding from the named shellcheck"
 verdict "with CDPATH set, a run by a relative path runs the named shellcheck" 0 "${status}"
-expect_arguments "${tree_arguments[@]}"
+expect_arguments "${work}/cdpath" "${tree_arguments[@]}"
 copy_log "${work}/cdpath.log"
 verdict "with CDPATH set, a run by a relative path checks its own tree" 0 0
+
+# Run from inside another tree that holds other scripts, the lint checks its
+# own tree: the named shellcheck runs in its own physical root on its own
+# scripts.
+make_tree "${work}/own"
+make_tree "${work}/other"
+printf '#!/bin/bash\necho "other"\n' >"${work}/other/scripts/other.sh"
+status=0
+(cd "${work}/other" && STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/own.log" PATH="${work}/bin:${PATH}" "${work}/own/scripts/lint-scripts.sh" "${work}/named-shellcheck") >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "run from inside another tree, the lint runs the named shellcheck" 0 "${status}"
+expect_arguments "${work}/own" "${tree_arguments[@]}"
+copy_log "${work}/own.log"
+verdict "run from inside another tree, shellcheck runs in the lint's own root on its own scripts" 0 0
 
 if [[ "${1-}" == "--online" ]]
 then

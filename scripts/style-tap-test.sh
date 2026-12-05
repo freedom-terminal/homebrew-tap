@@ -38,11 +38,17 @@ trap 'on_exit "$?"' EXIT
 failures=0
 
 mkdir -p "${work}/bin" "${work}/temp-bin" "${work}/rm-bin" "${work}/fail-bin"
-# brew writes how many arguments it got, then each argument followed by a NUL,
-# so a space or a newline inside a name cannot pass for two arguments.
+# brew writes the physical folder it runs in, followed by a NUL, then how many
+# arguments it got and each argument followed by a NUL, so a space or a
+# newline inside a name cannot pass for two arguments. The x keeps a newline
+# that ends the folder's name, which a command substitution would strip.
 cat >"${work}/bin/brew" <<'STUB'
 #!/bin/bash
+folder="$(pwd -P && echo x)"
+folder="${folder%x}"
+folder="${folder%$'\n'}"
 {
+  printf '%s\0' "${folder}"
   echo "$#"
   printf '%s\0' "$@"
 } >"${STUB_LOG:?STUB_LOG must name the log}"
@@ -179,11 +185,24 @@ expect_output()
   fi
 }
 
-# Writes the given arguments as the stub logs them: the count, then each
+# Sets physical_root to the physical path of the named folder, keeping a
+# newline that ends its name.
+physical_of()
+{
+  physical_root="$(cd "$1" && pwd -P && echo x)"
+  physical_root="${physical_root%x}"
+  physical_root="${physical_root%$'\n'}"
+}
+
+# Writes what the stub logs for brew run in the named tree with the given
+# arguments: the tree's physical root followed by a NUL, the count, then each
 # argument followed by a NUL.
 expect_arguments()
 {
+  physical_of "$1"
+  shift
   {
+    printf '%s\0' "${physical_root}"
     echo "$#"
     printf '%s\0' "$@"
   } >"${work}/expected"
@@ -255,7 +274,7 @@ make_tree "${work}/full"
 run_tree "${work}/full"
 expect_output
 verdict "brew style runs quietly on the tree" 0 "${status}"
-expect_arguments "${full_arguments[@]}"
+expect_arguments "${work}/full" "${full_arguments[@]}"
 copy_log "${work}/full.log"
 verdict "every cask at any depth, every workflow and every Markdown file outside .git follow -- to brew style, each one argument, in byte order" 0 0
 
@@ -269,7 +288,7 @@ done
 run_tree "${work}/no-markdown"
 expect_output
 verdict "with no Markdown file, brew style runs quietly" 0 "${status}"
-expect_arguments style -- "${cask_arguments[@]}" "${workflow_arguments[@]}"
+expect_arguments "${work}/no-markdown" style -- "${cask_arguments[@]}" "${workflow_arguments[@]}"
 copy_log "${work}/no-markdown.log"
 verdict "with no Markdown file, the casks and the workflows follow -- to brew style" 0 0
 
@@ -524,7 +543,7 @@ done
 space_tree="${work}/with space/tree"
 make_tree "${space_tree}"
 run_tree "${space_tree}"
-expect_arguments "${full_arguments[@]}"
+expect_arguments "${space_tree}" "${full_arguments[@]}"
 copy_log "${space_tree}.log"
 verdict "a checkout folder with a space in its path is checked" 0 "${status}"
 
@@ -542,7 +561,7 @@ verdict "a checkout named tap[1]* reached through a link named tap stops the scr
 make_tree "${work}/real/plain"
 ln -s "real/plain" "${work}/plain-link"
 run_tree "${work}/plain-link"
-expect_arguments "${full_arguments[@]}"
+expect_arguments "${work}/plain-link" "${full_arguments[@]}"
 copy_log "${work}/plain-link.log"
 verdict "an ordinary checkout reached through a link is checked" 0 "${status}"
 
@@ -579,7 +598,7 @@ make_tree "${newline_tree}"
 make_tree "${work}/newline/tree"
 printf 'cask "sibling" do\nend\n' >"${work}/newline/tree/Casks/sibling.rb"
 run_tree "${newline_tree}"
-expect_arguments "${full_arguments[@]}"
+expect_arguments "${newline_tree}" "${full_arguments[@]}"
 copy_log "${newline_tree}.log"
 verdict "a checkout whose folder name ends with a newline is the one checked" 0 "${status}"
 
@@ -591,9 +610,23 @@ status=0
 (cd "${work}/cdpath" && CDPATH="${work}/decoy" STUB_LOG="${work}/cdpath.log" PATH="${work}/bin:${PATH}" scripts/style-tap.sh) >"${work}/out" 2>&1 || status="$?"
 expect_output
 verdict "with CDPATH set, a run by a relative path is quiet" 0 "${status}"
-expect_arguments "${full_arguments[@]}"
+expect_arguments "${work}/cdpath" "${full_arguments[@]}"
 copy_log "${work}/cdpath.log"
 verdict "with CDPATH set, a run by a relative path checks its own tree" 0 0
+
+# Run from inside another tree that holds other files, the script checks its
+# own tree: brew runs in its own physical root and gets its own files.
+make_tree "${work}/own"
+make_tree "${work}/other"
+printf 'cask "other" do\nend\n' >"${work}/other/Casks/other.rb"
+printf '# Other\n' >"${work}/other/docs/other.md"
+status=0
+(cd "${work}/other" && STUB_LOG="${work}/own.log" PATH="${work}/bin:${PATH}" "${work}/own/scripts/style-tap.sh") >"${work}/out" 2>&1 || status="$?"
+expect_output
+verdict "run from inside another tree, the script is quiet" 0 "${status}"
+expect_arguments "${work}/own" "${full_arguments[@]}"
+copy_log "${work}/own.log"
+verdict "run from inside another tree, brew runs in the script's own root on its own files" 0 0
 
 if [[ "${failures}" -gt 0 ]]
 then
