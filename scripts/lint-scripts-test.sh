@@ -644,6 +644,16 @@ expect_arguments "${work}/relative-call" "${tree_arguments[@]}"
 copy_log "${work}/relative-call.log"
 verdict "called from the root as scripts/lint-scripts.sh, an ordinary tree has every script checked" 0 0
 
+# Run by the physical path of the folder that scripts links to, the lint passes
+# the stops on the path it is called by and takes the tree as its root, and
+# then stops on scripts being a symbolic link.
+make_tree "${work}/scripts-link"
+mv "${work}/scripts-link/scripts" "${work}/scripts-link/real-scripts"
+ln -s real-scripts "${work}/scripts-link/scripts"
+run_stopped_as "${work}" "${work}/scripts-link/real-scripts/lint-scripts.sh" scripts-link
+expect_output "lint-scripts: scripts is a symbolic link; replace it with the folder"
+verdict "run from the folder scripts links to, the lint stops on scripts being a link before anything runs" 1 "${status}"
+
 # The lint does not run through a symbolic link to it: B/bin/lint-tap linked
 # to A/scripts/lint-scripts.sh, where A holds a script bash -n rejects, stops
 # it before anything runs, and so does scripts/lint-scripts.sh itself being a

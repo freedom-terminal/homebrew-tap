@@ -455,6 +455,42 @@ run_stopped "${work}/rubocop-file"
 expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
 verdict "a file named .rubocop at the root stops the script before brew runs" 1 "${status}"
 
+# The stop does not depend on the kind of file or its mode: RuboCop reads any
+# .rubocop that exists and is not a folder, so an executable file, an empty
+# file, a file its owner may not read and a named pipe stop the script too.
+make_tree "${work}/rubocop-executable"
+printf -- '--changed\n' >"${work}/rubocop-executable/.rubocop"
+chmod +x "${work}/rubocop-executable/.rubocop"
+run_stopped "${work}/rubocop-executable"
+[[ -x "${work}/rubocop-executable/.rubocop" ]] || echo "the fixture .rubocop is not executable" >>"${work}/out"
+expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
+verdict "an executable file named .rubocop at the root stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/rubocop-empty"
+: >"${work}/rubocop-empty/.rubocop"
+run_stopped "${work}/rubocop-empty"
+expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
+verdict "an empty file named .rubocop at the root stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/rubocop-unreadable"
+printf -- '--changed\n' >"${work}/rubocop-unreadable/.rubocop"
+chmod 000 "${work}/rubocop-unreadable/.rubocop"
+run_stopped "${work}/rubocop-unreadable"
+# The superuser may read any file, so the fixture is checked as another user
+# only.
+if [[ "${EUID}" -ne 0 && -r "${work}/rubocop-unreadable/.rubocop" ]]
+then
+  echo "the fixture .rubocop is readable" >>"${work}/out"
+fi
+expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
+verdict "a file named .rubocop that its owner may not read stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/rubocop-pipe"
+mkfifo "${work}/rubocop-pipe/.rubocop"
+run_stopped "${work}/rubocop-pipe"
+expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
+verdict "a named pipe named .rubocop at the root stops the script before brew runs" 1 "${status}"
+
 make_tree "${work}/rubocop-folder"
 mkdir -p "${work}/rubocop-folder/.rubocop"
 run_tree "${work}/rubocop-folder"
