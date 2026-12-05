@@ -114,9 +114,12 @@ cp "${work}/fail-bin/find" "${work}/fail-bin/sort"
 chmod +x "${work}/fail-bin/find" "${work}/fail-bin/sort"
 
 # The Markdown files a tree holds outside .git: one under each of rubocop-md's
-# extensions, one three folders down, and one in .github, whose name starts
-# like .git, so a search that leaves out more than .git itself drops it.
-markdown_files=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/spec.md docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+# extensions, one three folders down, one in .github, whose name starts like
+# .git, so a search that leaves out more than .git itself drops it, and some in
+# Casks/, in a folder below it and in .github/workflows/, the folders the cask
+# and workflow lists come from, so a Markdown search that leaves those folders
+# out drops them.
+markdown_files=(.github/PULL_REQUEST_TEMPLATE.md .github/workflows/README.md Casks/README.md Casks/k/notes.md README.md docs/spec.md docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 
 # Builds a tree of plain names: casks at the top of Casks/, in a folder below
 # it and three folders down, a file under Casks/ that is no cask, workflows, a
@@ -264,7 +267,7 @@ run_stopped()
 # What brew style gets for a whole tree, list by list, in byte order.
 cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/koegaki.rb)
 workflow_arguments=(.github/workflows/Upper.yml .github/workflows/actionlint.yml.yml .github/workflows/bump.yml .github/workflows/notes.yaml.yml .github/workflows/tests.yml)
-markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/guides/deep/page.md docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md .github/workflows/README.md Casks/README.md Casks/k/notes.md README.md docs/guides/deep/page.md docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 full_arguments=(style -- "${cask_arguments[@]}" "${workflow_arguments[@]}" "${markdown_arguments[@]}")
 
 # What the script says after a path that is not a plain path.

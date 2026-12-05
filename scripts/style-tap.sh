@@ -137,9 +137,11 @@ then
 fi
 
 # This script does not run with a file named .rubocop at the checkout's root:
-# RuboCop reads extra options from such a file in the folder it runs in, which
-# for brew style is this root, and options such as --changed can leave the file
-# list empty (see ArgumentsFile in RuboCop). A folder by that name is fine.
+# RuboCop reads extra options from such a file in the folder it runs in, and
+# options such as --changed can leave the file list empty (see ArgumentsFile in
+# RuboCop). For a checkout that is not inside another installed tap or
+# Homebrew's Library folder, brew style runs RuboCop in this root (see
+# style.rb). A folder named .rubocop is fine.
 if [[ -e .rubocop && ! -d .rubocop ]]
 then
   echo "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it" >&2
