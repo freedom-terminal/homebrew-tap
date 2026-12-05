@@ -524,7 +524,7 @@ verdict "a link to a folder three folders down, its name not ending in .sh, stop
 make_tree "${work}/dash"
 printf '#!/bin/bash\necho "dash"\n' >"${work}/dash/scripts/lib/-x.sh"
 run_stopped "${work}/dash"
-expect_output "lint-scripts: scripts/lib/-x.sh starts with -, which a command can read as an option; rename it"
+expect_output "lint-scripts: scripts/lib/-x.sh starts with -, which this script's naming rule does not allow; rename it"
 verdict "a script whose name starts with - stops the lint before anything runs" 1 "${status}"
 
 # scripts/ linked to another folder stops the lint before anything runs.

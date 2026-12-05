@@ -108,17 +108,16 @@ cp "${work}/fail-bin/find" "${work}/fail-bin/sort"
 chmod +x "${work}/fail-bin/find" "${work}/fail-bin/sort"
 
 # The Markdown files a tree holds outside .git: one under each of rubocop-md's
-# extensions, one with a newline in its name, one three folders down, and one
-# in .github, whose name starts like .git, so a search that leaves out more
-# than .git itself drops it.
-markdown_files=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/spec.md "docs/new"$'\n'"line.md" docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+# extensions, one three folders down, and one in .github, whose name starts
+# like .git, so a search that leaves out more than .git itself drops it.
+markdown_files=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/spec.md docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 
-# Builds a tree with casks at the top of Casks/, in a folder below it and three
-# folders down, one with a space in its name, a file under Casks/ that is no
-# cask, three workflows, a file in .github/workflows/ that is no workflow and
-# one below it, the Markdown files above, an empty folder named like each kind
-# of file, and Markdown and a symbolic link inside .git. Each list holds a name
-# with a capital letter, which byte order puts before the small letters.
+# Builds a tree of plain names: casks at the top of Casks/, in a folder below
+# it and three folders down, a file under Casks/ that is no cask, workflows, a
+# file in .github/workflows/ that is no workflow and one below it, the
+# Markdown files above, an empty folder named like each kind of file, and
+# Markdown and a symbolic link inside .git. Each list holds a name with a
+# capital letter, which byte order puts before the small letters.
 #
 # For each name pattern the script uses, the tree also holds a file that the
 # pattern would take if it lost its dot (notesrb, notesmd) or gained a star at
@@ -134,7 +133,6 @@ make_tree()
   printf 'cask "example" do\nend\n' >"${tree}/Casks/a/archive/example.rb"
   printf 'cask "koegaki" do\nend\n' >"${tree}/Casks/k/koegaki.rb"
   printf 'cask "upper" do\nend\n' >"${tree}/Casks/k/Upper.rb"
-  printf 'cask "spaced" do\nend\n' >"${tree}/Casks/k/with space.rb"
   printf 'not a cask\n' >"${tree}/Casks/k/notes.txt"
   printf 'not a cask\n' >"${tree}/Casks/k/notesrb"
   printf 'not a cask\n' >"${tree}/Casks/k/notes.rb.bak"
@@ -245,10 +243,13 @@ run_stopped()
 }
 
 # What brew style gets for a whole tree, list by list, in byte order.
-cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb")
+cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/koegaki.rb)
 workflow_arguments=(.github/workflows/Upper.yml .github/workflows/actionlint.yml.yml .github/workflows/bump.yml .github/workflows/notes.yaml.yml .github/workflows/tests.yml)
-markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/guides/deep/page.md "docs/new"$'\n'"line.md" docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md README.md docs/guides/deep/page.md docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 full_arguments=(style -- "${cask_arguments[@]}" "${workflow_arguments[@]}" "${markdown_arguments[@]}")
+
+# What the script says after a path that is not a plain path.
+not_plain="is not a plain path; this script passes only paths of ASCII letters, digits, dot, underscore, dash and slash, with no name that starts with -; rename it"
 
 make_tree "${work}/full"
 run_tree "${work}/full"
@@ -345,17 +346,17 @@ verdict "a Markdown listing that fails after one path stops the script before br
 make_tree "${work}/yaml"
 printf 'name: Bump\n' >"${work}/yaml/.github/workflows/bump.yaml"
 run_stopped "${work}/yaml"
-expect_output "style-tap: .github/workflows/bump.yaml is named .yaml; brew style checks a workflow given as a file only when it is named .yml, so rename it"
+expect_output "style-tap: .github/workflows/bump.yaml is named .yaml; this script passes workflows named .yml only; rename it to .yml"
 verdict "a workflow named .yaml stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/actionlint"
 printf 'name: actionlint\n' >"${work}/actionlint/.github/workflows/actionlint.yml"
 run_stopped "${work}/actionlint"
-expect_output "style-tap: .github/workflows/actionlint.yml makes brew style skip actionlint for every workflow, so rename it"
+expect_output "style-tap: .github/workflows/actionlint.yml is named actionlint.yml; this script passes no workflow by that name; rename it"
 verdict "a workflow named actionlint.yml stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/no-casks"
-rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/a/archive/example.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/Upper.rb" "${work}/no-casks/Casks/k/with space.rb"
+rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/a/archive/example.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/Upper.rb"
 run_stopped "${work}/no-casks"
 expect_output "style-tap: found no cask files under Casks/"
 verdict "no cask file stops the script before brew runs, though another file is under Casks/" 1 "${status}"
@@ -423,26 +424,33 @@ run_stopped "${work}/casks-link"
 expect_output "style-tap: Casks is a symbolic link; replace it with what it points to"
 verdict "Casks linked to another folder stops the script before brew runs" 1 "${status}"
 
-make_tree "${work}/dash"
-printf '# Options\n' >"${work}/dash/--except-cops=Cask,notes.md"
-run_stopped "${work}/dash"
-expect_output "style-tap: --except-cops=Cask,notes.md starts with -, which a command can read as an option; rename it"
-verdict "a file whose name starts with - stops the script before brew runs" 1 "${status}"
+# This script passes plain paths only: each listed path holds only ASCII
+# letters, digits, dot, underscore, dash and slash, and no folder or file name
+# in it starts with -. Every other path stops it, whatever character breaks
+# the rule and wherever it stands, in the file's name or in a folder's name.
+# Each kind of character has a case of its own, and each list has one.
+# A tilde and an at sign are put in through these, so that the source holds
+# no word that starts with a tilde and no text that looks like a mail address.
+tilde="~"
+at_sign="@"
+plain_case=0
+for plain_name in '--except-cops=Cask,notes.md' 'docs/deep/-x.md' 'docs/-x/page.md' 'docs/a b.md' 'docs/a b/page.md' $'docs/new\nline.md' $'docs/a\tb.md' "${tilde}/notes.md" "docs/a${tilde}b.md" 'docs/a*b.md' 'docs/a?b.md' 'docs/a[b.md' 'docs/a]b.md' 'docs/a{b.md' 'docs/a}b.md' 'docs/a\b.md' 'docs/[s]*.md' 'docs/a*b/page.md' 'docs/a+b.md' 'docs/a,b.md' 'docs/a=b.md' "docs/a${at_sign}b.md" 'docs/a%b.md' "docs/a'b.md" $'docs/caf\xc3\xa9.md' 'Casks/k/with space.rb' 'Casks/k/a*b.rb' '.github/workflows/a b.yml' '.github/workflows/a[b].yml'
+do
+  plain_case=$((plain_case + 1))
+  make_tree "${work}/plain-${plain_case}"
+  if [[ "${plain_name}" == */* ]]
+  then
+    mkdir -p "${work}/plain-${plain_case}/${plain_name%/*}"
+  fi
+  printf 'a name that is not plain\n' >"${work}/plain-${plain_case}/${plain_name}"
+  run_stopped "${work}/plain-${plain_case}"
+  expect_output "style-tap: ${plain_name} ${not_plain}"
+  verdict "$(printf '%q' "${plain_name}") stops the script before brew runs" 1 "${status}"
+done
 
-# The name, not the path, decides: a file two folders down whose name starts
-# with - stops the script as well.
-make_tree "${work}/deep-dash"
-mkdir -p "${work}/deep-dash/docs/deep"
-printf '# Options\n' >"${work}/deep-dash/docs/deep/-x.md"
-run_stopped "${work}/deep-dash"
-expect_output "style-tap: docs/deep/-x.md starts with -, which a command can read as an option; rename it"
-verdict "a file two folders down whose name starts with - stops the script before brew runs" 1 "${status}"
-
-# A file whose name starts with a dot stops the script, in every list: a name
-# that is only a dot and an extension (.rb, .yml, .md) has no extension to
-# Ruby, so brew style checks it as no kind of file, and whether RuboCop takes
-# any other dot-leading name (.hidden.rb) depends on the folder names in its
-# full path. A file in a folder whose name starts with a dot, such as
+# A file whose own name starts with a dot stops the script, in every list,
+# whether the name is only a dot and an extension (.rb) or has more
+# (.hidden.rb). A file in a folder whose name starts with a dot, such as
 # .github/PULL_REQUEST_TEMPLATE.md in every tree, is not affected.
 dot_case=0
 for dot_name in Casks/k/.rb Casks/k/.hidden.rb .github/workflows/.yml .github/workflows/.hidden.yml docs/.md docs/.hidden.md
@@ -451,30 +459,28 @@ do
   make_tree "${work}/dot-${dot_case}"
   printf 'a name that starts with a dot\n' >"${work}/dot-${dot_case}/${dot_name}"
   run_stopped "${work}/dot-${dot_case}"
-  expect_output "style-tap: ${dot_name} starts with a dot; this script passes no such name to brew style, because whether brew style checks it depends on the name and on the folder names of the checkout; rename it"
+  expect_output "style-tap: ${dot_name} starts with a dot; this script passes no file whose name starts with a dot; rename it"
   verdict "${dot_name}, whose name starts with a dot, stops the script before brew runs" 1 "${status}"
 done
 
-# A cask or a workflow whose extension is in capital letters goes unchecked:
-# on a disk that ignores case, as on the macOS runners, Homebrew loads
-# Casks/k/caps.RB as a cask, and GitHub may run caps.YML as a workflow, but
-# brew style takes neither as a .rb or .yml file. Each stops the script.
+# The script passes casks named .rb and workflows named .yml only, in small
+# letters: a cask or a workflow whose extension has a capital letter stops it.
 make_tree "${work}/caps-cask"
 printf 'cask "caps" do\nend\n' >"${work}/caps-cask/Casks/k/caps.RB"
 run_stopped "${work}/caps-cask"
-expect_output "style-tap: Casks/k/caps.RB is named .RB, which Homebrew can load as a cask but brew style does not check; rename it to .rb"
+expect_output "style-tap: Casks/k/caps.RB is named .RB; this script passes casks named .rb only; rename it to .rb"
 verdict "a cask named .RB stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/caps-workflow"
 printf 'name: Caps\n' >"${work}/caps-workflow/.github/workflows/caps.YML"
 run_stopped "${work}/caps-workflow"
-expect_output "style-tap: .github/workflows/caps.YML is named .YML, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+expect_output "style-tap: .github/workflows/caps.YML is named .YML; this script passes workflows named .yml only; rename it to .yml"
 verdict "a workflow named .YML stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/caps-yaml"
 printf 'name: Caps\n' >"${work}/caps-yaml/.github/workflows/caps.YAML"
 run_stopped "${work}/caps-yaml"
-expect_output "style-tap: .github/workflows/caps.YAML is named .YAML, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+expect_output "style-tap: .github/workflows/caps.YAML is named .YAML; this script passes workflows named .yml only; rename it to .yml"
 verdict "a workflow named .YAML stops the script before brew runs" 1 "${status}"
 
 # Mixed case stops the script as well, so the listing cannot be narrowed to
@@ -482,37 +488,41 @@ verdict "a workflow named .YAML stops the script before brew runs" 1 "${status}"
 make_tree "${work}/mixed-cask"
 printf 'cask "example" do\nend\n' >"${work}/mixed-cask/Casks/k/example.Rb"
 run_stopped "${work}/mixed-cask"
-expect_output "style-tap: Casks/k/example.Rb is named .Rb, which Homebrew can load as a cask but brew style does not check; rename it to .rb"
+expect_output "style-tap: Casks/k/example.Rb is named .Rb; this script passes casks named .rb only; rename it to .rb"
 verdict "a cask named .Rb stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/mixed-yml"
 printf 'name: Mixed\n' >"${work}/mixed-yml/.github/workflows/x.Yml"
 run_stopped "${work}/mixed-yml"
-expect_output "style-tap: .github/workflows/x.Yml is named .Yml, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+expect_output "style-tap: .github/workflows/x.Yml is named .Yml; this script passes workflows named .yml only; rename it to .yml"
 verdict "a workflow named .Yml stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/mixed-yaml"
 printf 'name: Mixed\n' >"${work}/mixed-yaml/.github/workflows/x.yAml"
 run_stopped "${work}/mixed-yaml"
-expect_output "style-tap: .github/workflows/x.yAml is named .yAml, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+expect_output "style-tap: .github/workflows/x.yAml is named .yAml; this script passes workflows named .yml only; rename it to .yml"
 verdict "a workflow named .yAml stops the script before brew runs" 1 "${status}"
 
-# RuboCop reads a path that holds a * as a file pattern (Dir[] in its
-# TargetFinder), where ? [ ] { } and \ are pattern characters too, so the file
-# itself is never inspected. Any of these characters in a listed path, in the
-# file's name or in a folder name, stops the script; each character has a case
-# of its own, and each list has one.
-glob_case=0
-for glob_name in 'docs/a*b.md' 'docs/a?b.md' 'docs/a[b.md' 'docs/a]b.md' 'docs/a{b.md' 'docs/a}b.md' 'docs/a\b.md' 'docs/[s]*.md' 'docs/a*b/page.md' 'Casks/k/a*b.rb' '.github/workflows/a[b].yml'
+# A checkout folder whose path holds one of * ? [ ] { } or \ stops the script
+# before brew runs; each character has a case of its own. A space in that path
+# is fine, and so is a newline at its end (the case after this one).
+root_case=0
+for root_name in 'tap[1]*' 'a*b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a\b'
 do
-  glob_case=$((glob_case + 1))
-  make_tree "${work}/glob-${glob_case}"
-  mkdir -p "${work}/glob-${glob_case}/${glob_name%/*}"
-  printf 'a name with a pattern character\n' >"${work}/glob-${glob_case}/${glob_name}"
-  run_stopped "${work}/glob-${glob_case}"
-  expect_output "style-tap: ${glob_name} has a character that brew style can read as a file pattern (* ? [ ] { } or \\); rename it"
-  verdict "${glob_name} stops the script before brew runs" 1 "${status}"
+  root_case=$((root_case + 1))
+  root_tree="${work}/roots-${root_case}/${root_name}"
+  make_tree "${root_tree}"
+  run_stopped "${root_tree}"
+  expect_output "style-tap: the checkout folder ${root_tree} has one of * ? [ ] { } or \\ in its path; this script does not run brew style from such a folder; move the checkout"
+  verdict "a checkout folder named $(printf '%q' "${root_name}") stops the script before brew runs" 1 "${status}"
 done
+
+space_tree="${work}/with space/tree"
+make_tree "${space_tree}"
+run_tree "${space_tree}"
+expect_arguments "${full_arguments[@]}"
+copy_log "${space_tree}.log"
+verdict "a checkout folder with a space in its path is checked" 0 "${status}"
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the script checks the checkout it lives in.

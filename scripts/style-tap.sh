@@ -14,23 +14,21 @@
 # (lib/rubocop/markdown/rubocop_ext.rb), the version Homebrew vendored on
 # Dec 5, 2026.
 #
-# It stops with a message, before brew runs, on anything brew style would not
-# check: an empty list of casks or workflows; a workflow named .yaml, which
-# brew style gives to RuboCop instead of actionlint when it gets it as a file;
-# a workflow named actionlint.yml, whose presence makes brew style skip
-# actionlint for every workflow; a symbolic link anywhere outside .git, which
-# covers a linked Casks/, .github/ or .github/workflows/ folder, links among the
-# files it looks for and links to folders on the way to them; a file whose
-# name starts with -; a file whose own name starts with a dot, such as .rb or
-# .hidden.yml, because whether brew style checks it depends on the name and on
-# the folder names of the checkout; a path with one of * ? [ ] { } \, which
-# RuboCop can read as a file pattern; and a cask or a
-# workflow whose extension is in another case, such as x.RB or x.YML, which
-# Homebrew or GitHub can take as a cask or a workflow but brew style does not
-# check. A Markdown name in another case, such as x.MD, is not Markdown to
-# rubocop-md, so the script leaves it out. The files follow --, which brew
-# reads as the end of its options. GitHub reads workflow files only directly in
-# .github/workflows/, so the folders below it hold no workflows.
+# This script passes plain paths only, and it stops with a message, before brew
+# runs, on any listed file it does not pass. Each cask, workflow and Markdown
+# path, as listed from the checkout, holds only ASCII letters, digits, dot,
+# underscore, dash and slash, no folder or file name in it starts with -, and
+# the file's own name does not start with a dot (a folder such as .github/ is
+# fine). It passes casks named .rb and workflows named .yml only, in small
+# letters, and no workflow named actionlint.yml. It also stops on an empty list
+# of casks or workflows, on a symbolic link anywhere outside .git (a linked
+# Casks/, .github/ or .github/workflows/ folder, links among the files it
+# looks for and links to folders on the way to them), and on a checkout folder
+# whose path holds one of * ? [ ] { } or \. A Markdown name whose extension is
+# not one of rubocop-md's, which are in small letters, such as x.MD, is not
+# listed. The files follow --, which brew reads as the end of its options.
+# GitHub reads workflow files only directly in .github/workflows/, so the
+# folders below it hold no workflows.
 #
 # It checks the files in the checkout and does not read git's index: on a disk
 # that ignores case, two tracked paths that differ only in case, such as
@@ -53,6 +51,19 @@ root="$(cd "$(dirname "$0")/.." && pwd && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
 cd "${root}"
+
+# Homebrew works with each file's full path, which starts with this folder, so
+# the folder's path may not hold one of * ? [ ] { } or \. A space or a newline
+# in it is fine.
+for char in '*' '?' '[' ']' '{' '}' "\\"
+do
+  if [[ "${root}" == *"${char}"* ]]
+  then
+    echo "style-tap: the checkout folder ${root} has one of * ? [ ] { } or \\ in its path; this script does not run brew style from such a folder; move the checkout" >&2
+    exit 1
+  fi
+done
+
 work="$(mktemp -d)"
 if [[ "${work}" != /* ]]
 then
@@ -95,55 +106,39 @@ then
   exit 1
 fi
 
-# Reads one sorted, NUL-separated list into the array named list_items. A
-# file whose name starts with a dot stops the script: a name that is only a dot
-# and an extension, such as .rb, .yml or .md, has no extension to Ruby
-# (File.extname gives ""), so brew style, which sorts the files by that
-# extension, checks it as no kind of file; and whether RuboCop takes any other
-# dot-leading name, such as .hidden.rb, depends on the folder names in its full
-# path. A file in a folder whose name starts with a dot, such as .github/, is
-# not affected: the rule is about the file's own name.
-#
-# A path with a * is a file pattern to RuboCop (Dir[] in its TargetFinder),
-# where ? [ ] { } and \ are pattern characters as well, so the file itself is
-# never inspected; any of these characters anywhere in a listed path stops the
-# script, since no ordinary tap file has one.
+# Reads one sorted, NUL-separated list into the array named list_items, and
+# stops on a path this script does not pass to brew style. A plain path holds
+# only ASCII letters, digits, dot, underscore, dash and slash (the characters
+# are written out, so no locale widens a range), and no folder or file name in
+# it starts with -. The file's own name may not start with a dot; a folder
+# whose name starts with a dot, such as .github/, is fine.
+plain="[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-]"
 list_items=()
 read_list()
 {
   list_items=()
   local path
   local base
-  local char
   while IFS= read -r -d '' path
   do
     path="${path#./}"
     base="${path##*/}"
-    if [[ "${base}" == -* ]]
+    if [[ -n "${path//${plain}/}" ]] || [[ "/${path}" == */-* ]]
     then
-      echo "style-tap: ${path} starts with -, which a command can read as an option; rename it" >&2
+      echo "style-tap: ${path} is not a plain path; this script passes only paths of ASCII letters, digits, dot, underscore, dash and slash, with no name that starts with -; rename it" >&2
       exit 1
     fi
     if [[ "${base}" == .* ]]
     then
-      echo "style-tap: ${path} starts with a dot; this script passes no such name to brew style, because whether brew style checks it depends on the name and on the folder names of the checkout; rename it" >&2
+      echo "style-tap: ${path} starts with a dot; this script passes no file whose name starts with a dot; rename it" >&2
       exit 1
     fi
-    for char in '*' '?' '[' ']' '{' '}' "\\"
-    do
-      if [[ "${path}" == *"${char}"* ]]
-      then
-        echo "style-tap: ${path} has a character that brew style can read as a file pattern (* ? [ ] { } or \\); rename it" >&2
-        exit 1
-      fi
-    done
     list_items+=("${path}")
   done <"$1"
 }
 
-# The casks are listed in any case, since on a disk that ignores case, as on
-# the macOS runners, Homebrew loads Casks/k/x.RB as a cask; brew style takes
-# only .rb as Ruby, so another case stops the script.
+# The casks are listed in any case, so a cask whose extension is not .rb in
+# small letters, such as x.RB, stops the script instead of being left out.
 if ! find Casks -type f -iname '*.rb' -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/casks"
 then
@@ -156,7 +151,7 @@ for path in ${casks[@]+"${casks[@]}"}
 do
   if [[ "${path}" != *.rb ]]
   then
-    echo "style-tap: ${path} is named .${path##*.}, which Homebrew can load as a cask but brew style does not check; rename it to .rb" >&2
+    echo "style-tap: ${path} is named .${path##*.}; this script passes casks named .rb only; rename it to .rb" >&2
     exit 1
   fi
 done
@@ -166,9 +161,9 @@ then
   exit 1
 fi
 
-# The workflows are listed in any case too: GitHub may run caps.YML as a
-# workflow (its documents do not say), and brew style gives only .yml to
-# actionlint, so another case stops the script.
+# The workflows are listed in any case too, so a workflow whose extension is
+# not .yml in small letters, such as x.YML or x.yaml, stops the script instead
+# of being left out, and so does a workflow named actionlint.yml.
 if ! find .github/workflows -maxdepth 1 -type f \( -iname '*.yml' -o -iname '*.yaml' \) -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/workflows"
 then
@@ -181,17 +176,17 @@ for path in ${workflows[@]+"${workflows[@]}"}
 do
   if [[ "${path}" != *.yml && "${path}" != *.yaml ]]
   then
-    echo "style-tap: ${path} is named .${path##*.}, which GitHub may run as a workflow but brew style does not check; rename it to .yml" >&2
+    echo "style-tap: ${path} is named .${path##*.}; this script passes workflows named .yml only; rename it to .yml" >&2
     exit 1
   fi
   if [[ "${path}" == *.yaml ]]
   then
-    echo "style-tap: ${path} is named .yaml; brew style checks a workflow given as a file only when it is named .yml, so rename it" >&2
+    echo "style-tap: ${path} is named .yaml; this script passes workflows named .yml only; rename it to .yml" >&2
     exit 1
   fi
   if [[ "${path}" == .github/workflows/actionlint.yml ]]
   then
-    echo "style-tap: ${path} makes brew style skip actionlint for every workflow, so rename it" >&2
+    echo "style-tap: ${path} is named actionlint.yml; this script passes no workflow by that name; rename it" >&2
     exit 1
   fi
 done

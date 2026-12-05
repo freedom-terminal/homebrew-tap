@@ -131,7 +131,7 @@ while IFS= read -r -d '' script
 do
   if [[ "${script##*/}" == -* ]]
   then
-    echo "lint-scripts: ${script} starts with -, which a command can read as an option; rename it" >&2
+    echo "lint-scripts: ${script} starts with -, which this script's naming rule does not allow; rename it" >&2
     exit 1
   fi
   scripts+=("${script}")
