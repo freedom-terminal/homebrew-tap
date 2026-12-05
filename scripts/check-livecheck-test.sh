@@ -9,7 +9,7 @@ set -euo pipefail
 # make it print the folder and name another one.
 unset CDPATH
 
-script="$(cd "$(dirname "$0")" && pwd)/check-livecheck.sh"
+script="$(cd -P -- "$(dirname -- "$0")" && pwd -P)/check-livecheck.sh"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
 # command before it, which is 0 after a success, so the trap exits 1 when that

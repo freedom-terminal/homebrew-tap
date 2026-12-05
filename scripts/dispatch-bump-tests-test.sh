@@ -12,7 +12,7 @@ unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
 
-scripts="$(cd "$(dirname "$0")" && pwd)"
+scripts="$(cd -P -- "$(dirname -- "$0")" && pwd -P)"
 script="${scripts}/dispatch-bump-tests.sh"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last

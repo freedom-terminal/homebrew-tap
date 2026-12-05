@@ -13,7 +13,7 @@ unset CDPATH
 # Nor may a Perl module setting, which the read error cases set for one run.
 unset "${!STUB_@}" PERL5OPT PERL5LIB
 
-script="$(cd "$(dirname "$0")" && pwd)/check-text.sh"
+script="$(cd -P -- "$(dirname -- "$0")" && pwd -P)/check-text.sh"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
 # command before it, which is 0 after a success, so the trap exits 1 when that

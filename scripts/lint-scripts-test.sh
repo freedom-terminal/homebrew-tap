@@ -29,7 +29,7 @@ unset "${!STUB_@}"
 # out in another order, whatever locale the caller has.
 export LC_ALL=en_US.UTF-8
 
-scripts="$(cd "$(dirname "$0")" && pwd)"
+scripts="$(cd -P -- "$(dirname -- "$0")" && pwd -P)"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
 # command before it, which is 0 after a success, so the trap exits 1 when that
@@ -95,14 +95,15 @@ case "${1-}" in
   *) exit 1 ;;
 esac
 STUB
-# shasum reports the pinned sha256 when STUB_SHASUM is set, so a case can reach
-# the steps after the check; otherwise it is the real shasum.
+# shasum reports the pinned sha256 when STUB_SHASUM is set, in the form the
+# real one gives for stdin, so a case can reach the steps after the check;
+# otherwise it is the real shasum.
 cat >"${work}/bin/shasum" <<'STUB'
 #!/bin/bash
 [[ -z "${STUB_CALLS-}" ]] || echo "shasum" >>"${STUB_CALLS}"
 if [[ -n "${STUB_SHASUM-}" ]]
 then
-  echo "${STUB_SHASUM}  ${*: -1}"
+  echo "${STUB_SHASUM}  -"
   exit 0
 fi
 exec /usr/bin/shasum "$@"
@@ -724,6 +725,81 @@ verdict "run from inside another tree, the lint runs the named shellcheck" 0 "${
 expect_arguments "${work}/own" "${tree_arguments[@]}"
 copy_log "${work}/own.log"
 verdict "run from inside another tree, shellcheck runs in the lint's own root on its own scripts" 0 0
+
+# Called through a link followed by .., as <layout>/work/current/../tap/
+# scripts/lint-scripts.sh where current links to <layout>/trees/base, the lint
+# checks the tree it was opened in, <layout>/trees/tap, and not <layout>/work/
+# tap, which a path read without the link would name; that tree holds an extra
+# script.
+layout="${work}/layout"
+mkdir -p "${layout}/trees/base" "${layout}/work"
+make_tree "${layout}/trees/tap"
+make_tree "${layout}/work/tap"
+printf '#!/bin/bash\necho "wrong"\n' >"${layout}/work/tap/scripts/wrong.sh"
+ln -s "${layout}/trees/base" "${layout}/work/current"
+status=0
+(cd "${work}" && STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/layout.log" PATH="${work}/bin:${PATH}" "${layout}/work/current/../tap/scripts/lint-scripts.sh" "${work}/named-shellcheck") >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "called through a link followed by .., the lint runs the named shellcheck" 0 "${status}"
+expect_arguments "${layout}/trees/tap" "${tree_arguments[@]}"
+copy_log "${work}/layout.log"
+verdict "called through a link followed by .., the lint checks the tree it was opened in" 0 0
+
+# Run as bash -- with a relative path that starts with - (the kernel cannot
+# start such a path itself: bash would read it as options), from the folder
+# that holds a checkout named -tap, the lint still finds its own tree; a
+# dirname without -- would print nothing, and the root would become /.
+mkdir -p "${work}/dash-parent"
+make_tree "${work}/dash-parent/-tap"
+status=0
+(cd "${work}/dash-parent" && STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/dash-root.log" PATH="${work}/bin:${PATH}" /bin/bash -- -tap/scripts/lint-scripts.sh "${work}/named-shellcheck") >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "called by a relative path that starts with -, the lint runs the named shellcheck" 0 "${status}"
+expect_arguments "${work}/dash-parent/-tap" "${tree_arguments[@]}"
+copy_log "${work}/dash-root.log"
+verdict "called by a relative path that starts with -, the lint checks its own tree" 0 0
+
+# Sets the pin in the named tree's copy of the lint to the sha256 of the bytes
+# the curl stub saves, so that the real shasum passes those bytes as it would
+# pass the true archive; adds a line to the output when the pin was not set.
+pin_stub_bytes()
+{
+  local copy="$1/scripts/lint-scripts.sh"
+  local line
+  while IFS= read -r line
+  do
+    if [[ "${line}" == sha256=* ]]
+    then
+      line="sha256=\"${wrong}\""
+    fi
+    printf '%s\n' "${line}"
+  done <"${copy}" >"${copy}.pinned"
+  mv "${copy}.pinned" "${copy}"
+  chmod +x "${copy}"
+}
+
+# A temporary folder whose path holds a backslash or a newline passes the
+# checksum step with the true archive (the stub's bytes under the pin set
+# above), and the unpacked binary decides the lint; a wrong archive in such a
+# folder still stops it, with the digest read cleanly.
+temp_case=0
+for temp_name in 'back\slash' $'new\nline'
+do
+  temp_case=$((temp_case + 1))
+  make_tree "${work}/temp-name-${temp_case}"
+  pin_stub_bytes "${work}/temp-name-${temp_case}"
+  status=0
+  STUB_TEMP="${work}/temp-${temp_name}-${temp_case}" STUB_CURL=wrong STUB_TAR="${work}/named-shellcheck" STUB_VERSION=0.12.0 STUB_STATUS=1 STUB_LOG="${work}/temp-name-${temp_case}.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/temp-bin:${work}/bin:${PATH}" "${work}/temp-name-${temp_case}/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+  grep -q -x "sha256=\"${wrong}\"" "${work}/temp-name-${temp_case}/scripts/lint-scripts.sh" || echo "the pin was not set" >>"${work}/out"
+  expect_output "a finding from the named shellcheck"
+  verdict "a temporary folder named $(printf '%q' "${temp_name}") passes the checksum step with the true archive" 1 "${status}"
+
+  make_tree "${work}/temp-wrong-${temp_case}"
+  status=0
+  STUB_TEMP="${work}/temp-wrong-${temp_name}-${temp_case}" STUB_CURL=wrong STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/temp-bin:${work}/bin:${PATH}" "${work}/temp-wrong-${temp_case}/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
+  expect_output "lint-scripts: ${asset} has sha256 ${wrong}, expected ${pinned}"
+  verdict "a temporary folder named $(printf '%q' "${temp_name}") still stops on a wrong archive" 1 "${status}"
+done
 
 if [[ "${1-}" == "--online" ]]
 then

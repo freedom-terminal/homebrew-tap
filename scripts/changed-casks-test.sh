@@ -11,7 +11,7 @@ unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 unset "${!STUB_@}"
 
-script="$(cd "$(dirname "$0")" && pwd)/changed-casks.sh"
+script="$(cd -P -- "$(dirname -- "$0")" && pwd -P)/changed-casks.sh"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
 # command before it, which is 0 after a success, so the trap exits 1 when that

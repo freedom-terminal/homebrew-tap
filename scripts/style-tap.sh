@@ -48,12 +48,14 @@
 set -euo pipefail
 unset CDPATH
 
-# The root is the checkout's physical folder (pwd -P), so a symbolic link on
-# the way to it cannot stand in for its real path. The x after pwd keeps a
-# newline that ends the folder name, which a command substitution would strip;
-# then the x and the newline pwd adds go. CDPATH is unset above, so cd names
-# no other folder.
-root="$(cd "$(dirname "$0")/.." && pwd -P && echo x)"
+# The root is the checkout's physical folder: cd -P walks the script's own
+# path as the kernel does, so a link followed by .. leads to the link target's
+# parent, and pwd -P names the folder it reached; a symbolic link on the way
+# cannot stand in for the real path. The -- keeps a path that starts with -
+# from being read as an option. The x after pwd keeps a newline that ends the
+# folder name, which a command substitution would strip; then the x and the
+# newline pwd adds go. CDPATH is unset above, so cd names no other folder.
+root="$(cd -P -- "$(dirname -- "$0")/.." && pwd -P && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
 cd "${root}"

@@ -23,7 +23,7 @@ set -euo pipefail
 # make it print the folder and name another one.
 unset CDPATH
 
-scripts="$(cd "$(dirname "$0")" && pwd)"
+scripts="$(cd -P -- "$(dirname -- "$0")" && pwd -P)"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
 # command before it, which is 0 after a success, so the trap exits 1 when that

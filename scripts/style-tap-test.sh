@@ -17,7 +17,7 @@ unset "${!STUB_@}"
 # comes out in another order, whatever locale the caller has.
 export LC_ALL=en_US.UTF-8
 
-scripts="$(cd "$(dirname "$0")" && pwd)"
+scripts="$(cd -P -- "$(dirname -- "$0")" && pwd -P)"
 work="$(mktemp -d)"
 # On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
 # command before it, which is 0 after a success, so the trap exits 1 when that
@@ -627,6 +627,39 @@ verdict "run from inside another tree, the script is quiet" 0 "${status}"
 expect_arguments "${work}/own" "${full_arguments[@]}"
 copy_log "${work}/own.log"
 verdict "run from inside another tree, brew runs in the script's own root on its own files" 0 0
+
+# Called through a link followed by .., as <layout>/work/current/../tap/
+# scripts/style-tap.sh where current links to <layout>/trees/base, the script
+# checks the tree it was opened in, <layout>/trees/tap, and not <layout>/work/
+# tap, which a path read without the link would name; that tree holds an extra
+# cask.
+layout="${work}/layout"
+mkdir -p "${layout}/trees/base" "${layout}/work"
+make_tree "${layout}/trees/tap"
+make_tree "${layout}/work/tap"
+printf 'cask "wrong" do\nend\n' >"${layout}/work/tap/Casks/wrong.rb"
+ln -s "${layout}/trees/base" "${layout}/work/current"
+status=0
+(cd "${work}" && STUB_LOG="${work}/layout.log" PATH="${work}/bin:${PATH}" "${layout}/work/current/../tap/scripts/style-tap.sh") >"${work}/out" 2>&1 || status="$?"
+expect_output
+verdict "called through a link followed by .., the script is quiet" 0 "${status}"
+expect_arguments "${layout}/trees/tap" "${full_arguments[@]}"
+copy_log "${work}/layout.log"
+verdict "called through a link followed by .., the script checks the tree it was opened in" 0 0
+
+# Run as bash -- with a relative path that starts with - (the kernel cannot
+# start such a path itself: bash would read it as options), from the folder
+# that holds a checkout named -tap, the script still finds its own tree; a
+# dirname without -- would print nothing, and the root would become /.
+mkdir -p "${work}/dash-parent"
+make_tree "${work}/dash-parent/-tap"
+status=0
+(cd "${work}/dash-parent" && STUB_LOG="${work}/dash-root.log" PATH="${work}/bin:${PATH}" /bin/bash -- -tap/scripts/style-tap.sh) >"${work}/out" 2>&1 || status="$?"
+expect_output
+verdict "called by a relative path that starts with -, the script is quiet" 0 "${status}"
+expect_arguments "${work}/dash-parent/-tap" "${full_arguments[@]}"
+copy_log "${work}/dash-root.log"
+verdict "called by a relative path that starts with -, the script checks its own tree" 0 0
 
 if [[ "${failures}" -gt 0 ]]
 then

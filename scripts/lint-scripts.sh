@@ -35,10 +35,14 @@ asset="shellcheck-v${version}.darwin.aarch64.tar.gz"
 url="https://github.com/koalaman/shellcheck/releases/download/v${version}/${asset}"
 sha256="c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"
 
-# The x after pwd keeps a newline that ends the folder name, which a command
-# substitution would strip; then the x and the newline pwd adds go. CDPATH is
-# unset above, so cd names no other folder.
-root="$(cd "$(dirname "$0")/.." && pwd && echo x)"
+# The root is the checkout's physical folder: cd -P walks the script's own
+# path as the kernel does, so a link followed by .. leads to the link target's
+# parent, and pwd -P names the folder it reached. The -- keeps a path that
+# starts with - from being read as an option. The x after pwd keeps a newline
+# that ends the folder name, which a command substitution would strip; then the
+# x and the newline pwd adds go. CDPATH is unset above, so cd names no other
+# folder.
+root="$(cd -P -- "$(dirname -- "$0")/.." && pwd -P && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
 
@@ -168,7 +172,10 @@ then
     echo "lint-scripts: could not download ${url}" >&2
     exit 1
   fi
-  actual="$(shasum -a 256 "${work}/${asset}")"
+  # shasum reads the archive on stdin, so its line holds no file name: given a
+  # name with a backslash or a newline, the shasum of macOS puts a backslash
+  # before the digest.
+  actual="$(shasum -a 256 <"${work}/${asset}")"
   actual="${actual%% *}"
   if [[ "${actual}" != "${sha256}" ]]
   then
