@@ -504,8 +504,10 @@ expect_output "style-tap: .github/workflows/x.yAml is named .yAml; this script p
 verdict "a workflow named .yAml stops the script before brew runs" 1 "${status}"
 
 # A checkout folder whose path holds one of * ? [ ] { } or \ stops the script
-# before brew runs; each character has a case of its own. A space in that path
-# is fine, and so is a newline at its end (the case after this one).
+# before brew runs; each character has a case of its own. The script judges
+# the folder's physical path (the temporary folder's own path goes through
+# the /var link on macOS, so the message names the physical one). A space in
+# that path is fine, and so is a newline at its end (the case after these).
 root_case=0
 for root_name in 'tap[1]*' 'a*b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a\b'
 do
@@ -513,7 +515,8 @@ do
   root_tree="${work}/roots-${root_case}/${root_name}"
   make_tree "${root_tree}"
   run_stopped "${root_tree}"
-  expect_output "style-tap: the checkout folder ${root_tree} has one of * ? [ ] { } or \\ in its path; this script does not run brew style from such a folder; move the checkout"
+  physical="$(cd "${root_tree}" && pwd -P)"
+  expect_output "style-tap: the checkout folder ${physical} has one of * ? [ ] { } or \\ in its path; this script does not run brew style from such a folder; move the checkout"
   verdict "a checkout folder named $(printf '%q' "${root_name}") stops the script before brew runs" 1 "${status}"
 done
 
@@ -523,6 +526,47 @@ run_tree "${space_tree}"
 expect_arguments "${full_arguments[@]}"
 copy_log "${space_tree}.log"
 verdict "a checkout folder with a space in its path is checked" 0 "${status}"
+
+# A plain symbolic link on the way to the checkout does not hide its physical
+# path: a checkout named tap[1]* reached through a link named tap stops the
+# script, and an ordinary checkout reached through a link is checked.
+mkdir -p "${work}/real"
+make_tree "${work}/real/tap[1]*"
+ln -s "real/tap[1]*" "${work}/tap"
+run_stopped "${work}/tap"
+physical="$(cd "${work}/real/tap[1]*" && pwd -P)"
+expect_output "style-tap: the checkout folder ${physical} has one of * ? [ ] { } or \\ in its path; this script does not run brew style from such a folder; move the checkout"
+verdict "a checkout named tap[1]* reached through a link named tap stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/real/plain"
+ln -s "real/plain" "${work}/plain-link"
+run_tree "${work}/plain-link"
+expect_arguments "${full_arguments[@]}"
+copy_log "${work}/plain-link.log"
+verdict "an ordinary checkout reached through a link is checked" 0 "${status}"
+
+# A folder renamed only in case, on a disk that ignores case as the macOS
+# runners' does, leaves its list empty, so the stop for an empty list fires:
+# each list is built from the disk's own spelling with folder tests in exact
+# case. On a disk that respects case such a rename gives a second folder, so
+# these cases cannot run there, and the test says so.
+: >"${work}/case-probe"
+if [[ -e "${work}/CASE-PROBE" ]]
+then
+  make_tree "${work}/renamed-workflows"
+  mv "${work}/renamed-workflows/.github/workflows" "${work}/renamed-workflows/.github/Workflows"
+  run_stopped "${work}/renamed-workflows"
+  expect_output "style-tap: found no workflow files in .github/workflows/"
+  verdict "a .github/Workflows folder on a disk that ignores case stops the script before brew runs" 1 "${status}"
+
+  make_tree "${work}/renamed-casks"
+  mv "${work}/renamed-casks/Casks" "${work}/renamed-casks/casks"
+  run_stopped "${work}/renamed-casks"
+  expect_output "style-tap: found no cask files under Casks/"
+  verdict "a casks folder on a disk that ignores case stops the script before brew runs" 1 "${status}"
+else
+  echo "NOT RUN: the cases for .github/Workflows and casks/ need a disk that ignores case, and this one respects it"
+fi
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the script checks the checkout it lives in.

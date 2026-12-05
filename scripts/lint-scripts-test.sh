@@ -493,6 +493,19 @@ run_stopped "${work}/syntax"
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
+# bash -n checks the first and the last script in byte order as well. |& is a
+# line that bash 3.2 rejects and the pinned shellcheck accepts, so only bash -n
+# can stop it; scripts/00-check.sh sorts first and scripts/zz-last.sh last.
+bad_line="printf 'ok\\n' |& cat"
+for edge_name in 00-check.sh zz-last.sh
+do
+  make_tree "${work}/edge-${edge_name}"
+  printf '%s\n' '#!/bin/bash' "${bad_line}" >"${work}/edge-${edge_name}/scripts/${edge_name}"
+  run_stopped "${work}/edge-${edge_name}"
+  expect_output "scripts/${edge_name}: line 2: syntax error near unexpected token \`&'" "scripts/${edge_name}: line 2: \`${bad_line}'" "lint-scripts: bash -n failed, so shellcheck did not run"
+  verdict "bash -n rejects scripts/${edge_name}, which sorts at an end of the list, and the lint stops before anything runs" 1 "${status}"
+done
+
 # A symbolic link under scripts/ stops the lint before anything runs: a link to
 # a file that exists (this case), a dangling link (the next case) and a link to
 # a folder (the one after).
@@ -588,6 +601,24 @@ STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/pattern-name.log" PATH="${wo
 expect_arguments --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
 copy_log "${work}/pattern-name.log"
 verdict "a script whose name holds pattern characters reaches shellcheck" 0 "${status}"
+
+# On a disk that ignores case, a scripts folder spelled Scripts on disk is
+# still read file by file: bash -n and shellcheck take each path as listed and
+# nothing in the lint tests the folder's spelling, so every script reaches the
+# named binary. On a disk that respects case the test says it did not run this.
+: >"${work}/case-probe"
+if [[ -e "${work}/CASE-PROBE" ]]
+then
+  make_tree "${work}/scripts-case"
+  mv "${work}/scripts-case/scripts" "${work}/scripts-case/Scripts"
+  status=0
+  STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/scripts-case.log" PATH="${work}/bin:${PATH}" "${work}/scripts-case/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+  expect_arguments "${tree_arguments[@]}"
+  copy_log "${work}/scripts-case.log"
+  verdict "a scripts folder spelled Scripts on a disk that ignores case has every script reach shellcheck" 0 "${status}"
+else
+  echo "NOT RUN: the case for a folder spelled Scripts needs a disk that ignores case, and this one respects it"
+fi
 
 # The lint kept in another folder, beside a scripts/ folder with nothing in it,
 # stops before anything runs: there is nothing to check.

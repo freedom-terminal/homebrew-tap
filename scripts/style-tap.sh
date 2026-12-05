@@ -24,9 +24,13 @@
 # of casks or workflows, on a symbolic link anywhere outside .git (a linked
 # Casks/, .github/ or .github/workflows/ folder, links among the files it
 # looks for and links to folders on the way to them), and on a checkout folder
-# whose path holds one of * ? [ ] { } or \. A Markdown name whose extension is
-# not one of rubocop-md's, which are in small letters, such as x.MD, is not
-# listed. The files follow --, which brew reads as the end of its options.
+# whose physical path holds one of * ? [ ] { } or \. It lists the files from a
+# walk of the checkout, so each folder name is spelled as on disk, and it takes
+# casks only under a folder spelled Casks and workflows only in one spelled
+# .github/workflows; under any other spelling the list is empty and the script
+# stops. A Markdown name whose extension is not one of rubocop-md's, which are
+# in small letters, such as x.MD, is not listed. The files follow --, which
+# brew reads as the end of its options.
 # GitHub reads workflow files only directly in .github/workflows/, so the
 # folders below it hold no workflows.
 #
@@ -44,17 +48,19 @@
 set -euo pipefail
 unset CDPATH
 
-# The x after pwd keeps a newline that ends the folder name, which a command
-# substitution would strip; then the x and the newline pwd adds go. CDPATH is
-# unset above, so cd names no other folder.
-root="$(cd "$(dirname "$0")/.." && pwd && echo x)"
+# The root is the checkout's physical folder (pwd -P), so a symbolic link on
+# the way to it cannot stand in for its real path. The x after pwd keeps a
+# newline that ends the folder name, which a command substitution would strip;
+# then the x and the newline pwd adds go. CDPATH is unset above, so cd names
+# no other folder.
+root="$(cd "$(dirname "$0")/.." && pwd -P && echo x)"
 root="${root%x}"
 root="${root%$'\n'}"
 cd "${root}"
 
 # Homebrew works with each file's full path, which starts with this folder, so
-# the folder's path may not hold one of * ? [ ] { } or \. A space or a newline
-# in it is fine.
+# the folder's physical path may not hold one of * ? [ ] { } or \. A space or
+# a newline in it is fine.
 for char in '*' '?' '[' ']' '{' '}' "\\"
 do
   if [[ "${root}" == *"${char}"* ]]
@@ -137,9 +143,14 @@ read_list()
   done <"$1"
 }
 
-# The casks are listed in any case, so a cask whose extension is not .rb in
-# small letters, such as x.RB, stops the script instead of being left out.
-if ! find Casks -type f -iname '*.rb' -print0 >"${work}/found" ||
+# Every list is built from a walk that starts at the checkout's root, so each
+# folder name in a listed path is spelled as it is on disk, and the folder
+# tests use exact case: a folder spelled casks or .github/Workflows on a disk
+# that ignores case gives an empty list instead of passing as Casks or
+# .github/workflows. The extension test ignores case, so a cask whose extension
+# is not .rb in small letters, such as x.RB, stops the script instead of being
+# left out.
+if ! find . -path ./.git -prune -o -type f -path './Casks/*' -iname '*.rb' -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/casks"
 then
   echo "style-tap: could not list the casks" >&2
@@ -161,10 +172,11 @@ then
   exit 1
 fi
 
-# The workflows are listed in any case too, so a workflow whose extension is
-# not .yml in small letters, such as x.YML or x.yaml, stops the script instead
-# of being left out, and so does a workflow named actionlint.yml.
-if ! find .github/workflows -maxdepth 1 -type f \( -iname '*.yml' -o -iname '*.yaml' \) -print0 >"${work}/found" ||
+# The workflows are the files directly in .github/workflows (depth 3 from the
+# root), listed in any case too, so a workflow whose extension is not .yml in
+# small letters, such as x.YML or x.yaml, stops the script instead of being
+# left out, and so does a workflow named actionlint.yml.
+if ! find . -maxdepth 3 -path ./.git -prune -o -type f -path './.github/workflows/*' \( -iname '*.yml' -o -iname '*.yaml' \) -print0 >"${work}/found" ||
   ! LC_ALL=C sort -z "${work}/found" >"${work}/workflows"
 then
   echo "style-tap: could not list the workflows" >&2
