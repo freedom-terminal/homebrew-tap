@@ -5,10 +5,28 @@
 # Usage: scripts/check-livecheck-test.sh
 
 set -euo pipefail
+# cd runs inside command substitutions below; a CDPATH from the caller would
+# make it print the folder and name another one.
+unset CDPATH
 
-script="$(cd "$(dirname "$0")" && pwd)/check-livecheck.sh"
+script="$(cd -P -- "$(dirname -- "$0")" && pwd -P)/check-livecheck.sh"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
+# command before it, which is 0 after a success, so the trap exits 1 when that
+# status is 0 and the script did not reach its end and set finished there. A
+# cleanup that fails changes no status.
+finished=""
+on_exit()
+{
+  local exit_status="$1"
+  rm -rf "${work}" || true
+  if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
+  then
+    exit_status=1
+  fi
+  exit "${exit_status}"
+}
+trap 'on_exit "$?"' EXIT
 failures=0
 
 ok_gamendori='{"cask":"gamendori","version":{"current":"1.7","latest":"1.7","outdated":false,"newer_than_upstream":false}}'
@@ -60,3 +78,4 @@ then
   exit 1
 fi
 echo "all passed"
+finished=1

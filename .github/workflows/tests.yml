@@ -36,10 +36,18 @@ jobs:
       - name: Check text rules in every tracked file
         run: scripts/check-text.sh
 
-      - name: Check style of casks, scripts and workflows
-        env:
-          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
-        run: brew style "$TAP_NAME"
+      # Every file under scripts/, at any depth, must be a script named .sh, and
+      # each gets bash -n and then one shellcheck release, pinned by version and
+      # sha256 in the script, so a newer shellcheck, shfmt or Homebrew release
+      # changes their verdict only through a reviewed change to that pin.
+      - name: Check every script with bash -n and the pinned shellcheck
+        run: scripts/lint-scripts.sh
+
+      # brew style gets the casks, the workflow files and the Markdown files, and
+      # no script; Homebrew's own configuration and command-line options decide
+      # what it inspects and which messages it ignores.
+      - name: Check style of casks, workflows and Markdown
+        run: scripts/style-tap.sh
 
       - name: Load every cask on every system
         env:
@@ -110,3 +118,6 @@ jobs:
           scripts/changed-casks-test.sh
           scripts/check-text-test.sh
           scripts/check-livecheck-test.sh
+          scripts/lint-scripts-test.sh --online
+          scripts/style-tap-test.sh
+          scripts/exit-guard-test.sh

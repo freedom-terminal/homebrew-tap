@@ -6,13 +6,31 @@
 # Usage: scripts/check-text-test.sh
 
 set -euo pipefail
+# cd runs inside command substitutions below; a CDPATH from the caller would
+# make it print the folder and name another one.
+unset CDPATH
 # No stub setting may come from the caller: each case names the ones it uses.
 # Nor may a Perl module setting, which the read error cases set for one run.
 unset "${!STUB_@}" PERL5OPT PERL5LIB
 
-script="$(cd "$(dirname "$0")" && pwd)/check-text.sh"
+script="$(cd -P -- "$(dirname -- "$0")" && pwd -P)/check-text.sh"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# On bash 3.2 a stop by set -u runs the EXIT trap with the status of the last
+# command before it, which is 0 after a success, so the trap exits 1 when that
+# status is 0 and the script did not reach its end and set finished there. A
+# cleanup that fails changes no status.
+finished=""
+on_exit()
+{
+  local exit_status="$1"
+  rm -rf "${work}" || true
+  if [[ "${exit_status}" -eq 0 && -z "${finished}" ]]
+  then
+    exit_status=1
+  fi
+  exit "${exit_status}"
+}
+trap 'on_exit "$?"' EXIT
 failures=0
 
 # Writes the given lines, each a whole line, as the expected output; with no
@@ -537,3 +555,4 @@ then
   exit 1
 fi
 echo "all passed"
+finished=1
