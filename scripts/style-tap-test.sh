@@ -672,6 +672,50 @@ run_stopped "${work}/vendored"
 expect_output "style-tap: ${work}/vendored/scripts is a symbolic link; this script does not run from a scripts folder that is a symbolic link"
 verdict "a scripts folder linked to vendor/tap/scripts stops the script before brew runs" 1 "${status}"
 
+# The same, called as the tests workflow calls it: from the tree's root, by
+# the relative path scripts/style-tap.sh.
+make_tree "${work}/vendored-relative"
+make_tree "${work}/vendored-relative/vendor/tap"
+mv "${work}/vendored-relative/scripts" "${work}/vendored-relative/scripts-moved"
+ln -s vendor/tap/scripts "${work}/vendored-relative/scripts"
+status=0
+(cd "${work}/vendored-relative" && STUB_LOG="${work}/vendored-relative.log" PATH="${work}/bin:${PATH}" scripts/style-tap.sh) >"${work}/out" 2>&1 || status="$?"
+[[ ! -e "${work}/vendored-relative.log" ]] || echo "brew ran" >>"${work}/out"
+expect_output "style-tap: scripts is a symbolic link; this script does not run from a scripts folder that is a symbolic link"
+verdict "called from the root as scripts/style-tap.sh, a scripts folder linked to vendor/tap/scripts stops the script before brew runs" 1 "${status}"
+
+# An ordinary tree called the same way, from its root as scripts/style-tap.sh,
+# is checked with every file.
+make_tree "${work}/relative-call"
+status=0
+(cd "${work}/relative-call" && STUB_LOG="${work}/relative-call.log" PATH="${work}/bin:${PATH}" scripts/style-tap.sh) >"${work}/out" 2>&1 || status="$?"
+expect_output
+verdict "called from the root as scripts/style-tap.sh, an ordinary tree is quiet" 0 "${status}"
+expect_arguments "${work}/relative-call" "${full_arguments[@]}"
+copy_log "${work}/relative-call.log"
+verdict "called from the root as scripts/style-tap.sh, an ordinary tree is checked with every file" 0 0
+
+# The script does not run through a symbolic link to it: a link at
+# B/bin/style-tap to A/scripts/style-tap.sh, kept in a folder outside both
+# trees so no link check inside a tree sees it, stops it before brew runs, and
+# so does scripts/style-tap.sh itself being a link inside the checkout.
+make_tree "${work}/helper-target"
+mkdir -p "${work}/helper-links"
+ln -s "${work}/helper-target/scripts/style-tap.sh" "${work}/helper-links/style-tap"
+status=0
+(cd "${work}" && STUB_LOG="${work}/helper-links.log" PATH="${work}/bin:${PATH}" "${work}/helper-links/style-tap") >"${work}/out" 2>&1 || status="$?"
+[[ ! -e "${work}/helper-links.log" ]] || echo "brew ran" >>"${work}/out"
+expect_output "style-tap: ${work}/helper-links/style-tap is a symbolic link; this script does not run through a symbolic link"
+verdict "run through a link to the script, kept outside any tree, the script stops before brew runs" 1 "${status}"
+
+make_tree "${work}/helper-link-inside"
+mkdir -p "${work}/helper-link-inside/tools"
+mv "${work}/helper-link-inside/scripts/style-tap.sh" "${work}/helper-link-inside/tools/style-tap.sh"
+ln -s ../tools/style-tap.sh "${work}/helper-link-inside/scripts/style-tap.sh"
+run_stopped "${work}/helper-link-inside"
+expect_output "style-tap: ${work}/helper-link-inside/scripts/style-tap.sh is a symbolic link; this script does not run through a symbolic link"
+verdict "scripts/style-tap.sh being a link inside the checkout stops the script before brew runs" 1 "${status}"
+
 if [[ "${failures}" -gt 0 ]]
 then
   echo "${failures} failed"

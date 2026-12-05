@@ -580,6 +580,65 @@ run_stopped "${work}/vendored"
 expect_output "lint-scripts: ${work}/vendored/scripts is a symbolic link; this script does not run from a scripts folder that is a symbolic link"
 verdict "a scripts folder linked to vendor/tap/scripts stops the lint before anything runs" 1 "${status}"
 
+# Runs the lint by the given path from the given folder, with no shellcheck
+# named and every stub ready, as run_stopped does; the output gets a line for
+# each stub that ran and each call the binary got. Sets status.
+run_stopped_as()
+{
+  local from="$1"
+  local path="$2"
+  local name="$3"
+  status=0
+  (cd "${from}" && STUB_CALLS="${work}/${name}.calls" STUB_CURL=wrong STUB_SHASUM="${pinned}" STUB_TAR="${work}/named-shellcheck" STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/${name}.log" STUB_SYSTEM=Darwin STUB_MACHINE=arm64 PATH="${work}/bin:${PATH}" "${path}") >"${work}/out" 2>&1 || status="$?"
+  if [[ -e "${work}/${name}.calls" ]]
+  then
+    sed 's/$/ ran/' "${work}/${name}.calls" >>"${work}/out"
+  fi
+  note_calls "${work}/${name}.log"
+}
+
+# The same, called as the tests workflow calls it: from the tree's root, by
+# the relative path scripts/lint-scripts.sh.
+make_tree "${work}/vendored-relative"
+make_tree "${work}/vendored-relative/vendor/tap"
+mv "${work}/vendored-relative/scripts" "${work}/vendored-relative/scripts-moved"
+ln -s vendor/tap/scripts "${work}/vendored-relative/scripts"
+run_stopped_as "${work}/vendored-relative" scripts/lint-scripts.sh vendored-relative
+expect_output "lint-scripts: scripts is a symbolic link; this script does not run from a scripts folder that is a symbolic link"
+verdict "called from the root as scripts/lint-scripts.sh, a scripts folder linked to vendor/tap/scripts stops the lint before anything runs" 1 "${status}"
+
+# An ordinary tree called the same way, from its root as
+# scripts/lint-scripts.sh, has every script reach the named shellcheck.
+make_tree "${work}/relative-call"
+status=0
+(cd "${work}/relative-call" && STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/relative-call.log" PATH="${work}/bin:${PATH}" scripts/lint-scripts.sh "${work}/named-shellcheck") >"${work}/out" 2>&1 || status="$?"
+expect_output "a finding from the named shellcheck"
+verdict "called from the root as scripts/lint-scripts.sh, an ordinary tree runs the named shellcheck" 0 "${status}"
+expect_arguments "${work}/relative-call" "${tree_arguments[@]}"
+copy_log "${work}/relative-call.log"
+verdict "called from the root as scripts/lint-scripts.sh, an ordinary tree has every script checked" 0 0
+
+# The lint does not run through a symbolic link to it: B/bin/lint-tap linked
+# to A/scripts/lint-scripts.sh, where A holds a script bash -n rejects, stops
+# it before anything runs, and so does scripts/lint-scripts.sh itself being a
+# link inside the checkout.
+make_tree "${work}/linked-helper-a"
+printf '#!/bin/bash\nif true\nthen\n' >"${work}/linked-helper-a/scripts/lib/broken.sh"
+make_tree "${work}/linked-helper-b"
+mkdir -p "${work}/linked-helper-b/bin"
+ln -s "${work}/linked-helper-a/scripts/lint-scripts.sh" "${work}/linked-helper-b/bin/lint-tap"
+run_stopped_as "${work}" "${work}/linked-helper-b/bin/lint-tap" linked-helper-b
+expect_output "lint-scripts: ${work}/linked-helper-b/bin/lint-tap is a symbolic link; this script does not run through a symbolic link"
+verdict "run as B/bin/lint-tap, a link to another tree's lint, the lint stops before anything runs" 1 "${status}"
+
+make_tree "${work}/helper-link-inside"
+mkdir -p "${work}/helper-link-inside/tools"
+mv "${work}/helper-link-inside/scripts/lint-scripts.sh" "${work}/helper-link-inside/tools/lint-scripts.sh"
+ln -s ../tools/lint-scripts.sh "${work}/helper-link-inside/scripts/lint-scripts.sh"
+run_stopped "${work}/helper-link-inside"
+expect_output "lint-scripts: ${work}/helper-link-inside/scripts/lint-scripts.sh is a symbolic link; this script does not run through a symbolic link"
+verdict "scripts/lint-scripts.sh being a link inside the checkout stops the lint before anything runs" 1 "${status}"
+
 # A file under scripts/ that is not named .sh stops the lint before anything
 # runs, so every file under scripts/ is checked.
 make_tree "${work}/other-file"

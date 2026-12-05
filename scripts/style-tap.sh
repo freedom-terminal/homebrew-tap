@@ -32,9 +32,8 @@
 # in small letters, such as x.MD, is not listed. The files follow --, which
 # brew reads as the end of its options.
 # GitHub reads workflow files only directly in .github/workflows/, so the
-# folders below it hold no workflows. The script does not run when the folder
-# it is called from, the folder part of the path it is called by, is a
-# symbolic link.
+# folders below it hold no workflows. The script does not run when the path
+# it is called by, or the folder part of that path, is a symbolic link.
 #
 # It checks the files in the checkout and does not read git's index: on a disk
 # that ignores case, two tracked paths that differ only in case, such as
@@ -50,13 +49,19 @@
 set -euo pipefail
 unset CDPATH
 
-# This script does not run from a scripts folder that is a symbolic link: the
-# physical step to the root below would land in the link's target, a tree
-# other than the one the folder sits in. The x keeps a newline that ends the
-# folder's name.
+# This script does not run through a symbolic link: not when the path it is
+# called by is a link, whose folder would give a root that does not hold the
+# script, and not when the folder part of that path is a link, through which
+# the physical step to the root below would land in the link's target. The x
+# keeps a newline that ends the folder's name.
 called_from="$(dirname -- "$0" && echo x)"
 called_from="${called_from%x}"
 called_from="${called_from%$'\n'}"
+if [[ -L "$0" ]]
+then
+  echo "style-tap: $0 is a symbolic link; this script does not run through a symbolic link" >&2
+  exit 1
+fi
 if [[ -L "${called_from}" ]]
 then
   echo "style-tap: ${called_from} is a symbolic link; this script does not run from a scripts folder that is a symbolic link" >&2

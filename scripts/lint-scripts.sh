@@ -8,8 +8,8 @@
 # the lint stops with a message on a file that is not named .sh, on scripts/
 # being a symbolic link, on a symbolic link under scripts/, on a script whose
 # name starts with -, and on a script that bash -n rejects. It does not run
-# when the folder it is called from, the folder part of the path it is called
-# by, is a symbolic link.
+# when the path it is called by, or the folder part of that path, is a
+# symbolic link.
 #
 # It checks the files in the checkout and does not read git's index: on a disk
 # that ignores case, two tracked paths that differ only in case, such as
@@ -37,13 +37,19 @@ asset="shellcheck-v${version}.darwin.aarch64.tar.gz"
 url="https://github.com/koalaman/shellcheck/releases/download/v${version}/${asset}"
 sha256="c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"
 
-# This script does not run from a scripts folder that is a symbolic link: the
-# physical step to the root below would land in the link's target, a tree
-# other than the one the folder sits in. The x keeps a newline that ends the
-# folder's name.
+# This script does not run through a symbolic link: not when the path it is
+# called by is a link, whose folder would give a root that does not hold the
+# script, and not when the folder part of that path is a link, through which
+# the physical step to the root below would land in the link's target. The x
+# keeps a newline that ends the folder's name.
 called_from="$(dirname -- "$0" && echo x)"
 called_from="${called_from%x}"
 called_from="${called_from%$'\n'}"
+if [[ -L "$0" ]]
+then
+  echo "lint-scripts: $0 is a symbolic link; this script does not run through a symbolic link" >&2
+  exit 1
+fi
 if [[ -L "${called_from}" ]]
 then
   echo "lint-scripts: ${called_from} is a symbolic link; this script does not run from a scripts folder that is a symbolic link" >&2
