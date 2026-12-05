@@ -559,13 +559,26 @@ run_stopped "${work}/dash"
 expect_output "lint-scripts: scripts/lib/-x.sh starts with -, which this script's naming rule does not allow; rename it"
 verdict "a script whose name starts with - stops the lint before anything runs" 1 "${status}"
 
-# scripts/ linked to another folder stops the lint before anything runs.
+# scripts/ linked to another folder stops the lint before anything runs; run
+# by a path through that link, the lint stops on the folder it was called
+# from.
 make_tree "${work}/linked-folder"
 mv "${work}/linked-folder/scripts" "${work}/linked-folder/real-scripts"
 ln -s real-scripts "${work}/linked-folder/scripts"
 run_stopped "${work}/linked-folder"
-expect_output "lint-scripts: scripts is a symbolic link; replace it with the folder"
+expect_output "lint-scripts: ${work}/linked-folder/scripts is a symbolic link; this script does not run from a scripts folder that is a symbolic link"
 verdict "scripts/ linked to another folder stops the lint before anything runs" 1 "${status}"
+
+# A scripts folder linked to the scripts of a clean copy of the tap, at
+# vendor/tap/scripts, stops the lint before anything runs: a physical step to
+# the root would land in vendor/tap and check that copy, not this checkout.
+make_tree "${work}/vendored"
+make_tree "${work}/vendored/vendor/tap"
+mv "${work}/vendored/scripts" "${work}/vendored/scripts-moved"
+ln -s vendor/tap/scripts "${work}/vendored/scripts"
+run_stopped "${work}/vendored"
+expect_output "lint-scripts: ${work}/vendored/scripts is a symbolic link; this script does not run from a scripts folder that is a symbolic link"
+verdict "a scripts folder linked to vendor/tap/scripts stops the lint before anything runs" 1 "${status}"
 
 # A file under scripts/ that is not named .sh stops the lint before anything
 # runs, so every file under scripts/ is checked.

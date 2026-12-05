@@ -661,6 +661,17 @@ expect_arguments "${work}/dash-parent/-tap" "${full_arguments[@]}"
 copy_log "${work}/dash-root.log"
 verdict "called by a relative path that starts with -, the script checks its own tree" 0 0
 
+# A scripts folder linked to the scripts of a clean copy of the tap, at
+# vendor/tap/scripts, stops the script before brew runs: a physical step to
+# the root would land in vendor/tap and check that copy, not this checkout.
+make_tree "${work}/vendored"
+make_tree "${work}/vendored/vendor/tap"
+mv "${work}/vendored/scripts" "${work}/vendored/scripts-moved"
+ln -s vendor/tap/scripts "${work}/vendored/scripts"
+run_stopped "${work}/vendored"
+expect_output "style-tap: ${work}/vendored/scripts is a symbolic link; this script does not run from a scripts folder that is a symbolic link"
+verdict "a scripts folder linked to vendor/tap/scripts stops the script before brew runs" 1 "${status}"
+
 if [[ "${failures}" -gt 0 ]]
 then
   echo "${failures} failed"
