@@ -444,6 +444,21 @@ run_stopped "${work}/casks-link"
 expect_output "style-tap: Casks is a symbolic link; replace it with what it points to"
 verdict "Casks linked to another folder stops the script before brew runs" 1 "${status}"
 
+# A file named .rubocop at the checkout's root stops the script before brew
+# runs, whatever it holds; a folder by that name is fine.
+make_tree "${work}/rubocop-file"
+printf -- '--changed\n' >"${work}/rubocop-file/.rubocop"
+run_stopped "${work}/rubocop-file"
+expect_output "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it"
+verdict "a file named .rubocop at the root stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/rubocop-folder"
+mkdir -p "${work}/rubocop-folder/.rubocop"
+run_tree "${work}/rubocop-folder"
+expect_arguments "${work}/rubocop-folder" "${full_arguments[@]}"
+copy_log "${work}/rubocop-folder.log"
+verdict "a folder named .rubocop at the root is fine" 0 "${status}"
+
 # This script passes plain paths only: each listed path holds only ASCII
 # letters, digits, dot, underscore, dash and slash, and no folder or file name
 # in it starts with -. Every other path stops it, whatever character breaks

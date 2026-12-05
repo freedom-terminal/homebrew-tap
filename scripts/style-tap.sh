@@ -33,7 +33,8 @@
 # brew reads as the end of its options.
 # GitHub reads workflow files only directly in .github/workflows/, so the
 # folders below it hold no workflows. The script does not run when the path
-# it is called by, or the folder part of that path, is a symbolic link.
+# it is called by, or the folder part of that path, is a symbolic link, nor
+# with a file named .rubocop at the checkout's root.
 #
 # It checks the files in the checkout and does not read git's index: on a disk
 # that ignores case, two tracked paths that differ only in case, such as
@@ -132,6 +133,16 @@ do
 done <"${work}/links"
 if [[ "${links}" -ne 0 ]]
 then
+  exit 1
+fi
+
+# This script does not run with a file named .rubocop at the checkout's root:
+# RuboCop reads extra options from such a file in the folder it runs in, which
+# for brew style is this root, and options such as --changed can leave the file
+# list empty (see ArgumentsFile in RuboCop). A folder by that name is fine.
+if [[ -e .rubocop && ! -d .rubocop ]]
+then
+  echo "style-tap: .rubocop is at the checkout's root; this script does not run with a file named .rubocop there; remove it" >&2
   exit 1
 fi
 
