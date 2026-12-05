@@ -118,15 +118,17 @@ chmod +x "${work}/fail-bin/find" "${work}/fail-bin/sort"
 # .git, so a search that leaves out more than .git itself drops it, and some in
 # Casks/, in a folder below it and in .github/workflows/, the folders the cask
 # and workflow lists come from, so a Markdown search that leaves those folders
-# out drops them.
-markdown_files=(.github/PULL_REQUEST_TEMPLATE.md .github/workflows/README.md Casks/README.md Casks/k/notes.md README.md docs/spec.md docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+# out drops them. docs/a-b.md and docs/a_b.md differ only in punctuation.
+markdown_files=(.github/PULL_REQUEST_TEMPLATE.md .github/workflows/README.md Casks/README.md Casks/k/notes.md README.md docs/a-b.md docs/a_b.md docs/spec.md docs/guides/deep/page.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 
 # Builds a tree of plain names: casks at the top of Casks/, in a folder below
 # it and three folders down, a file under Casks/ that is no cask, workflows, a
 # file in .github/workflows/ that is no workflow and one below it, the
 # Markdown files above, an empty folder named like each kind of file, and
 # Markdown and a symbolic link inside .git. Each list holds a name with a
-# capital letter, which byte order puts before the small letters.
+# capital letter, which byte order puts before the small letters, and two names
+# that differ only in punctuation (a-b and a_b), so a sort that merges lines
+# whose letters match would drop one.
 #
 # For each name pattern the script uses, the tree also holds a file that the
 # pattern would take if it lost its dot (notesrb, notesmd) or gained a star at
@@ -142,12 +144,16 @@ make_tree()
   printf 'cask "example" do\nend\n' >"${tree}/Casks/a/archive/example.rb"
   printf 'cask "koegaki" do\nend\n' >"${tree}/Casks/k/koegaki.rb"
   printf 'cask "upper" do\nend\n' >"${tree}/Casks/k/Upper.rb"
+  printf 'cask "a-b" do\nend\n' >"${tree}/Casks/k/a-b.rb"
+  printf 'cask "a_b" do\nend\n' >"${tree}/Casks/k/a_b.rb"
   printf 'not a cask\n' >"${tree}/Casks/k/notes.txt"
   printf 'not a cask\n' >"${tree}/Casks/k/notesrb"
   printf 'not a cask\n' >"${tree}/Casks/k/notes.rb.bak"
   printf 'name: Bump\n' >"${tree}/.github/workflows/bump.yml"
   printf 'name: Tests\n' >"${tree}/.github/workflows/tests.yml"
   printf 'name: Upper\n' >"${tree}/.github/workflows/Upper.yml"
+  printf 'name: A-b\n' >"${tree}/.github/workflows/a-b.yml"
+  printf 'name: A_b\n' >"${tree}/.github/workflows/a_b.yml"
   printf 'name: Notes\n' >"${tree}/.github/workflows/notes.yaml.yml"
   printf 'name: Not actionlint\n' >"${tree}/.github/workflows/actionlint.yml.yml"
   printf 'not a workflow\n' >"${tree}/.github/workflows/notes.txt"
@@ -265,9 +271,9 @@ run_stopped()
 }
 
 # What brew style gets for a whole tree, list by list, in byte order.
-cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/koegaki.rb)
-workflow_arguments=(.github/workflows/Upper.yml .github/workflows/actionlint.yml.yml .github/workflows/bump.yml .github/workflows/notes.yaml.yml .github/workflows/tests.yml)
-markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md .github/workflows/README.md Casks/README.md Casks/k/notes.md README.md docs/guides/deep/page.md docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
+cask_arguments=(Casks/a.rb Casks/a/archive/example.rb Casks/k/Upper.rb Casks/k/a-b.rb Casks/k/a_b.rb Casks/k/koegaki.rb)
+workflow_arguments=(.github/workflows/Upper.yml .github/workflows/a-b.yml .github/workflows/a_b.yml .github/workflows/actionlint.yml.yml .github/workflows/bump.yml .github/workflows/notes.yaml.yml .github/workflows/tests.yml)
+markdown_arguments=(.github/PULL_REQUEST_TEMPLATE.md .github/workflows/README.md Casks/README.md Casks/k/notes.md README.md docs/a-b.md docs/a_b.md docs/guides/deep/page.md docs/spec.md guide.mkd notes.livemd notes.markdown notes.mdown notes.mdwn notes.mkdn notes.mkdown notes.ronn notes.scd notes.workbook)
 full_arguments=(style -- "${cask_arguments[@]}" "${workflow_arguments[@]}" "${markdown_arguments[@]}")
 
 # What the script says after a path that is not a plain path.
@@ -378,13 +384,19 @@ expect_output "style-tap: .github/workflows/actionlint.yml is named actionlint.y
 verdict "a workflow named actionlint.yml stops the script before brew runs" 1 "${status}"
 
 make_tree "${work}/no-casks"
-rm "${work}/no-casks/Casks/a.rb" "${work}/no-casks/Casks/a/archive/example.rb" "${work}/no-casks/Casks/k/koegaki.rb" "${work}/no-casks/Casks/k/Upper.rb"
+for path in "${cask_arguments[@]}"
+do
+  rm "${work}/no-casks/${path}"
+done
 run_stopped "${work}/no-casks"
 expect_output "style-tap: found no cask files under Casks/"
 verdict "no cask file stops the script before brew runs, though another file is under Casks/" 1 "${status}"
 
 make_tree "${work}/no-workflows"
-rm "${work}/no-workflows/.github/workflows/bump.yml" "${work}/no-workflows/.github/workflows/tests.yml" "${work}/no-workflows/.github/workflows/Upper.yml" "${work}/no-workflows/.github/workflows/notes.yaml.yml" "${work}/no-workflows/.github/workflows/actionlint.yml.yml"
+for path in "${workflow_arguments[@]}"
+do
+  rm "${work}/no-workflows/${path}"
+done
 run_stopped "${work}/no-workflows"
 expect_output "style-tap: found no workflow files in .github/workflows/"
 verdict "no workflow file stops the script before brew runs, though another file is in .github/workflows/" 1 "${status}"
@@ -520,6 +532,22 @@ do
   run_stopped "${work}/plain-${plain_case}"
   expect_output "style-tap: ${plain_name} ${not_plain}"
   verdict "$(printf '%q' "${plain_name}") stops the script before brew runs" 1 "${status}"
+done
+
+# A name that is not plain stops the script even beside a plain name that
+# differs from it only in a character that does not print (here the byte 1),
+# in every list; a sort that merged the two and kept the plain one would leave
+# the other out unchecked.
+twin_case=0
+for twin_name in $'Casks/k/ko\x01egaki.rb' $'.github/workflows/no\x01tes.yml' $'docs/no\x01tes.md'
+do
+  twin_case=$((twin_case + 1))
+  make_tree "${work}/twin-${twin_case}"
+  : >>"${work}/twin-${twin_case}/${twin_name//$'\x01'/}"
+  printf 'a name that is not plain\n' >"${work}/twin-${twin_case}/${twin_name}"
+  run_stopped "${work}/twin-${twin_case}"
+  expect_output "style-tap: ${twin_name} ${not_plain}"
+  verdict "$(printf '%q' "${twin_name}") stops the script before brew runs, beside $(printf '%q' "${twin_name//$'\x01'/}")" 1 "${status}"
 done
 
 # A file whose own name starts with a dot stops the script, in every list,

@@ -234,12 +234,16 @@ chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bi
 # (scripts/lib/common.sh), an empty script (scripts/lib/empty.sh) and a script
 # whose last line has no newline (scripts/lib/release/last-line.sh), so a lint
 # that took only the files with #!, the executable files, the files that are
-# not empty or the files that end in a newline would miss them. In byte order,
-# which puts the capital letter first, the scripts are scripts/Upper.sh,
-# scripts/a.sh, scripts/lib/common.sh, scripts/lib/empty.sh,
+# not empty or the files that end in a newline would miss them. Two scripts
+# differ only in punctuation (scripts/lib/a-b.sh and scripts/lib/a_b.sh) and
+# scripts/newline.sh differs from scripts/new<newline>line.sh only in the
+# newline, so a sort that merges lines whose letters or printing characters
+# match would drop one. In byte order, which puts the capital letter first, the
+# scripts are scripts/Upper.sh, scripts/a.sh, scripts/lib/a-b.sh,
+# scripts/lib/a_b.sh, scripts/lib/common.sh, scripts/lib/empty.sh,
 # scripts/lib/nested.sh, scripts/lib/release/check.sh,
 # scripts/lib/release/last-line.sh, scripts/lint-scripts.sh,
-# scripts/new<newline>line.sh and scripts/with space.sh.
+# scripts/new<newline>line.sh, scripts/newline.sh and scripts/with space.sh.
 make_tree()
 {
   local tree="$1"
@@ -254,6 +258,9 @@ make_tree()
   printf '%s\n' 'say_common()' '{' '  echo "common"' '}' >"${tree}/scripts/lib/common.sh"
   : >"${tree}/scripts/lib/empty.sh"
   printf '#!/bin/bash\necho "last line"' >"${tree}/scripts/lib/release/last-line.sh"
+  printf '#!/bin/bash\necho "a-b"\n' >"${tree}/scripts/lib/a-b.sh"
+  printf '#!/bin/bash\necho "a_b"\n' >"${tree}/scripts/lib/a_b.sh"
+  printf '#!/bin/bash\necho "no newline in the name"\n' >"${tree}/scripts/newline.sh"
 }
 
 # Writes the given lines, each a whole line, as the expected output.
@@ -353,7 +360,7 @@ run_stopped()
   note_calls "${tree}.log"
 }
 
-tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
+tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/a-b.sh scripts/lib/a_b.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" scripts/newline.sh "scripts/with space.sh")
 
 make_tree "${work}/download-fails"
 status=0
@@ -714,7 +721,7 @@ printf '#!/bin/bash\necho "hidden"\n' >"${work}/hidden/scripts/lib/.hidden.sh"
 printf '#!/bin/bash\necho "dot"\n' >"${work}/hidden/scripts/lib/.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/hidden.log" PATH="${work}/bin:${PATH}" "${work}/hidden/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-expect_arguments "${work}/hidden" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/.hidden.sh scripts/lib/.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+expect_arguments "${work}/hidden" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/.hidden.sh scripts/lib/.sh scripts/lib/a-b.sh scripts/lib/a_b.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" scripts/newline.sh "scripts/with space.sh"
 copy_log "${work}/hidden.log"
 verdict "a script whose name starts with a dot, or is only .sh, reaches shellcheck" 0 "${status}"
 
@@ -725,7 +732,7 @@ make_tree "${work}/pattern-name"
 printf '#!/bin/bash\necho "pattern"\n' >"${work}/pattern-name/scripts/lib/[x]*.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/pattern-name.log" PATH="${work}/bin:${PATH}" "${work}/pattern-name/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-expect_arguments "${work}/pattern-name" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+expect_arguments "${work}/pattern-name" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/a-b.sh scripts/lib/a_b.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" scripts/newline.sh "scripts/with space.sh"
 copy_log "${work}/pattern-name.log"
 verdict "a script whose name holds pattern characters reaches shellcheck" 0 "${status}"
 
