@@ -228,9 +228,16 @@ chmod +x "${work}/bin/curl" "${work}/bin/uname" "${work}/bin/shasum" "${work}/bi
 # Builds a repository tree with the lint script, scripts beside it, one of them
 # with a capital letter, one in a folder below scripts/, one three folders
 # down, one whose name holds a newline and one whose name holds a space, and an
-# empty folder named like a script. In byte order, which puts the capital
-# letter first, the scripts are scripts/Upper.sh, scripts/a.sh,
-# scripts/lib/nested.sh, scripts/lib/release/check.sh, scripts/lint-scripts.sh,
+# empty folder named like a script. The lint script is the only executable
+# file. The tree also holds a sourced library with no first line starting #!
+# (scripts/lib/common.sh), an empty script (scripts/lib/empty.sh) and a script
+# whose last line has no newline (scripts/lib/release/last-line.sh), so a lint
+# that took only the files with #!, the executable files, the files that are
+# not empty or the files that end in a newline would miss them. In byte order,
+# which puts the capital letter first, the scripts are scripts/Upper.sh,
+# scripts/a.sh, scripts/lib/common.sh, scripts/lib/empty.sh,
+# scripts/lib/nested.sh, scripts/lib/release/check.sh,
+# scripts/lib/release/last-line.sh, scripts/lint-scripts.sh,
 # scripts/new<newline>line.sh and scripts/with space.sh.
 make_tree()
 {
@@ -243,6 +250,9 @@ make_tree()
   printf '#!/bin/bash\necho "check"\n' >"${tree}/scripts/lib/release/check.sh"
   printf '#!/bin/bash\necho "newline"\n' >"${tree}/scripts/new"$'\n'"line.sh"
   printf '#!/bin/bash\necho "space"\n' >"${tree}/scripts/with space.sh"
+  printf '%s\n' 'say_common()' '{' '  echo "common"' '}' >"${tree}/scripts/lib/common.sh"
+  : >"${tree}/scripts/lib/empty.sh"
+  printf '#!/bin/bash\necho "last line"' >"${tree}/scripts/lib/release/last-line.sh"
 }
 
 # Writes the given lines, each a whole line, as the expected output.
@@ -342,7 +352,7 @@ run_stopped()
   note_calls "${tree}.log"
 }
 
-tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
+tree_arguments=(--norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh")
 
 make_tree "${work}/download-fails"
 status=0
@@ -470,6 +480,13 @@ expect_output "a finding from the named shellcheck"
 verdict "a named shellcheck of the pinned version decides the lint" 1 "${status}"
 expect_arguments "${work}/flags" "${tree_arguments[@]}"
 copy_log "${work}/flags.log"
+# The tree holds the files that make_tree says it holds.
+first_two="$(head -c 2 "${work}/flags/scripts/lib/common.sh")"
+last_byte="$(tail -c 1 "${work}/flags/scripts/lib/release/last-line.sh")"
+[[ "${first_two}" != "#!" ]] || echo "the fixture scripts/lib/common.sh starts with #!" >>"${work}/out"
+[[ ! -s "${work}/flags/scripts/lib/empty.sh" ]] || echo "the fixture scripts/lib/empty.sh is not empty" >>"${work}/out"
+[[ -n "${last_byte}" ]] || echo "the fixture scripts/lib/release/last-line.sh ends in a newline" >>"${work}/out"
+[[ ! -x "${work}/flags/scripts/a.sh" ]] || echo "the fixture scripts/a.sh is executable" >>"${work}/out"
 verdict "it gets --norc, the pinned flags and every script at any depth, without SHELLCHECK_OPTS" 0 0
 
 # A shellcheck path relative to the caller's folder still names that binary
@@ -511,6 +528,14 @@ printf '#!/bin/bash\nif true\nthen\n' >"${work}/syntax/scripts/lib/broken.sh"
 run_stopped "${work}/syntax"
 expect_output "scripts/lib/broken.sh: line 4: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
 verdict "a script that bash -n rejects stops the lint before anything runs" 1 "${status}"
+
+# A sourced script whose first line does not start with #! goes through bash -n
+# as well.
+make_tree "${work}/syntax-sourced"
+printf 'if true\nthen\n' >"${work}/syntax-sourced/scripts/lib/broken.sh"
+run_stopped "${work}/syntax-sourced"
+expect_output "scripts/lib/broken.sh: line 3: syntax error: unexpected end of file" "lint-scripts: bash -n failed, so shellcheck did not run"
+verdict "a script with no #! line that bash -n rejects stops the lint before anything runs" 1 "${status}"
 
 # bash -n checks the first and the last script in byte order as well. |& is a
 # line that bash 3.2 rejects and the pinned shellcheck accepts, so only bash -n
@@ -678,7 +703,7 @@ printf '#!/bin/bash\necho "hidden"\n' >"${work}/hidden/scripts/lib/.hidden.sh"
 printf '#!/bin/bash\necho "dot"\n' >"${work}/hidden/scripts/lib/.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/hidden.log" PATH="${work}/bin:${PATH}" "${work}/hidden/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-expect_arguments "${work}/hidden" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/.hidden.sh scripts/lib/.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+expect_arguments "${work}/hidden" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh scripts/lib/.hidden.sh scripts/lib/.sh scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
 copy_log "${work}/hidden.log"
 verdict "a script whose name starts with a dot, or is only .sh, reaches shellcheck" 0 "${status}"
 
@@ -689,7 +714,7 @@ make_tree "${work}/pattern-name"
 printf '#!/bin/bash\necho "pattern"\n' >"${work}/pattern-name/scripts/lib/[x]*.sh"
 status=0
 STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/pattern-name.log" PATH="${work}/bin:${PATH}" "${work}/pattern-name/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
-expect_arguments "${work}/pattern-name" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+expect_arguments "${work}/pattern-name" --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/common.sh scripts/lib/empty.sh scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lib/release/last-line.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
 copy_log "${work}/pattern-name.log"
 verdict "a script whose name holds pattern characters reaches shellcheck" 0 "${status}"
 
@@ -875,14 +900,17 @@ done
 
 if [[ "${1-}" == "--online" ]]
 then
-  # The planted finding sits three folders down, so the real lint must reach
-  # that depth to report it.
+  # The first planted finding sits three folders down, so the real lint must
+  # reach that depth to report it. The second sits in a sourced script whose
+  # first line does not start with #!, so the real lint must check that file
+  # too, as bash.
   make_tree "${work}/online"
   printf '%s\n' '#!/bin/bash' "echo ${dollar}1" >"${work}/online/scripts/lib/release/planted.sh"
+  printf '%s\n' 'say_first()' '{' "  echo ${dollar}1" '}' >"${work}/online/scripts/lib/sourced.sh"
   status=0
   "${work}/online/scripts/lint-scripts.sh" >"${work}/out" 2>&1 || status="$?"
-  expect_output "" "In scripts/lib/release/planted.sh line 2:" "echo ${dollar}1" "     ^-- SC2086 (info): Double quote to prevent globbing and word splitting." "" "Did you mean:" "echo \"${dollar}1\"" "" "For more information:" "  https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ..."
-  verdict "online: the pinned release reports only the planted finding among clean scripts, and fails" 1 "${status}"
+  expect_output "" "In scripts/lib/release/planted.sh line 2:" "echo ${dollar}1" "     ^-- SC2086 (info): Double quote to prevent globbing and word splitting." "" "Did you mean:" "echo \"${dollar}1\"" "" "" "In scripts/lib/sourced.sh line 3:" "  echo ${dollar}1" "       ^-- SC2086 (info): Double quote to prevent globbing and word splitting." "" "Did you mean:" "  echo \"${dollar}1\"" "" "For more information:" "  https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ..."
+  verdict "online: the pinned release reports only the two planted findings among clean scripts, one in a script with no #! line, and fails" 1 "${status}"
 fi
 
 if [[ "${failures}" -gt 0 ]]
