@@ -3,12 +3,13 @@
 # repository tree, which holds a script in a folder below scripts/, and
 # compares the exit status and the whole output.
 #
-# Offline, stubs for curl, uname, shasum and tar (and in one case mktemp) come
-# first on PATH or a stub is named as the shellcheck to use, so nothing is
-# downloaded. With --online, one more case downloads the pinned release
-# itself, as the tests workflow does, and lints a tree of clean scripts and one
-# planted finding: the lint fails with that finding's whole report and nothing
-# for the clean scripts.
+# Offline, stubs for curl, uname, shasum and tar (and in some cases mktemp,
+# rm, find or sort) come first on PATH or a stub is named as the shellcheck to
+# use, so nothing is downloaded. With --online, one more case downloads the
+# pinned release itself, as the tests workflow does, and lints a tree of clean
+# scripts and two planted findings, one in a script three folders down and one
+# in a sourced script whose first line does not start with #!: the lint fails
+# with the whole reports of both findings and nothing for the clean scripts.
 # One run serves both: the tests workflow's own lint step is the run on a
 # clean tree that must pass, so a second download would prove nothing more.
 # --online needs an Apple silicon Mac.

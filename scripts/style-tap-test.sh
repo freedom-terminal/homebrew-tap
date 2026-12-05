@@ -1,8 +1,8 @@
 #!/bin/bash
 # Tests for style-tap.sh. Each case runs a copy of the script in its own
-# repository tree with a stub brew first on PATH that records its arguments
-# (and in one case a stub mktemp before it), and compares the exit status and
-# the whole output.
+# repository tree with a stub brew first on PATH that records the physical
+# folder it runs in and its arguments (and in some cases stubs of mktemp, rm,
+# find or sort before it), and compares the exit status and the whole output.
 #
 # Usage: scripts/style-tap-test.sh
 

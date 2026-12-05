@@ -7,9 +7,9 @@
 # Every file under scripts/ must be a script named .sh. Before anything runs,
 # the lint stops with a message on a file that is not named .sh, on scripts/
 # being a symbolic link, on a symbolic link under scripts/, on a script whose
-# name starts with -, and on a script that bash -n rejects. It does not run
-# when the path it is called by, or the folder part of that path, is a
-# symbolic link.
+# name starts with -, on finding no script, and on a script that bash -n
+# rejects. It does not run when the path it is called by, or the folder part
+# of that path, is a symbolic link.
 #
 # It checks the files in the checkout and does not read git's index: on a disk
 # that ignores case, two tracked paths that differ only in case, such as
