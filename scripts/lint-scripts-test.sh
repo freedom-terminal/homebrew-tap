@@ -578,6 +578,17 @@ expect_arguments --norc --shell=bash --enable=all --external-sources -- scripts/
 copy_log "${work}/hidden.log"
 verdict "a script whose name starts with a dot, or is only .sh, reaches shellcheck" 0 "${status}"
 
+# Both bash -n and shellcheck read a path as given and never as a file
+# pattern, so a script whose name holds pattern characters is checked like any
+# other.
+make_tree "${work}/pattern-name"
+printf '#!/bin/bash\necho "pattern"\n' >"${work}/pattern-name/scripts/lib/[x]*.sh"
+status=0
+STUB_VERSION=0.12.0 STUB_STATUS=0 STUB_LOG="${work}/pattern-name.log" PATH="${work}/bin:${PATH}" "${work}/pattern-name/scripts/lint-scripts.sh" "${work}/named-shellcheck" >"${work}/out" 2>&1 || status="$?"
+expect_arguments --norc --shell=bash --enable=all --external-sources -- scripts/Upper.sh scripts/a.sh "scripts/lib/[x]*.sh" scripts/lib/nested.sh scripts/lib/release/check.sh scripts/lint-scripts.sh "scripts/new"$'\n'"line.sh" "scripts/with space.sh"
+copy_log "${work}/pattern-name.log"
+verdict "a script whose name holds pattern characters reaches shellcheck" 0 "${status}"
+
 # The lint kept in another folder, beside a scripts/ folder with nothing in it,
 # stops before anything runs: there is nothing to check.
 mkdir -p "${work}/empty/tools" "${work}/empty/scripts"

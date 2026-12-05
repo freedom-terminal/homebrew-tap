@@ -9,6 +9,12 @@
 # being a symbolic link, on a symbolic link under scripts/, on a script whose
 # name starts with -, and on a script that bash -n rejects.
 #
+# It checks the files in the checkout and does not read git's index: on a disk
+# that ignores case, two tracked paths that differ only in case, such as
+# scripts/Release.sh and scripts/release.sh, are one file, so the lint sees
+# one; a pull request that adds such a pair shows both in its diff for the
+# reviewer.
+#
 # With no argument it then downloads the pinned release for an Apple silicon
 # Mac, the platform of the tests workflow's runner, into a temporary folder,
 # checks its sha256 against the pin and stops on any failure; nothing is

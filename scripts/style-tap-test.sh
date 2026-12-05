@@ -451,7 +451,7 @@ do
   make_tree "${work}/dot-${dot_case}"
   printf 'a name that starts with a dot\n' >"${work}/dot-${dot_case}/${dot_name}"
   run_stopped "${work}/dot-${dot_case}"
-  expect_output "style-tap: ${dot_name} starts with a dot, so brew style may not check it; rename it"
+  expect_output "style-tap: ${dot_name} starts with a dot; this script passes no such name to brew style, because whether brew style checks it depends on the name and on the folder names of the checkout; rename it"
   verdict "${dot_name}, whose name starts with a dot, stops the script before brew runs" 1 "${status}"
 done
 
@@ -476,6 +476,43 @@ printf 'name: Caps\n' >"${work}/caps-yaml/.github/workflows/caps.YAML"
 run_stopped "${work}/caps-yaml"
 expect_output "style-tap: .github/workflows/caps.YAML is named .YAML, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
 verdict "a workflow named .YAML stops the script before brew runs" 1 "${status}"
+
+# Mixed case stops the script as well, so the listing cannot be narrowed to
+# the small and the capital spellings alone.
+make_tree "${work}/mixed-cask"
+printf 'cask "example" do\nend\n' >"${work}/mixed-cask/Casks/k/example.Rb"
+run_stopped "${work}/mixed-cask"
+expect_output "style-tap: Casks/k/example.Rb is named .Rb, which Homebrew can load as a cask but brew style does not check; rename it to .rb"
+verdict "a cask named .Rb stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/mixed-yml"
+printf 'name: Mixed\n' >"${work}/mixed-yml/.github/workflows/x.Yml"
+run_stopped "${work}/mixed-yml"
+expect_output "style-tap: .github/workflows/x.Yml is named .Yml, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+verdict "a workflow named .Yml stops the script before brew runs" 1 "${status}"
+
+make_tree "${work}/mixed-yaml"
+printf 'name: Mixed\n' >"${work}/mixed-yaml/.github/workflows/x.yAml"
+run_stopped "${work}/mixed-yaml"
+expect_output "style-tap: .github/workflows/x.yAml is named .yAml, which GitHub may run as a workflow but brew style does not check; rename it to .yml"
+verdict "a workflow named .yAml stops the script before brew runs" 1 "${status}"
+
+# RuboCop reads a path that holds a * as a file pattern (Dir[] in its
+# TargetFinder), where ? [ ] { } and \ are pattern characters too, so the file
+# itself is never inspected. Any of these characters in a listed path, in the
+# file's name or in a folder name, stops the script; each character has a case
+# of its own, and each list has one.
+glob_case=0
+for glob_name in 'docs/a*b.md' 'docs/a?b.md' 'docs/a[b.md' 'docs/a]b.md' 'docs/a{b.md' 'docs/a}b.md' 'docs/a\b.md' 'docs/[s]*.md' 'docs/a*b/page.md' 'Casks/k/a*b.rb' '.github/workflows/a[b].yml'
+do
+  glob_case=$((glob_case + 1))
+  make_tree "${work}/glob-${glob_case}"
+  mkdir -p "${work}/glob-${glob_case}/${glob_name%/*}"
+  printf 'a name with a pattern character\n' >"${work}/glob-${glob_case}/${glob_name}"
+  run_stopped "${work}/glob-${glob_case}"
+  expect_output "style-tap: ${glob_name} has a character that brew style can read as a file pattern (* ? [ ] { } or \\); rename it"
+  verdict "${glob_name} stops the script before brew runs" 1 "${status}"
+done
 
 # A checkout whose folder name ends with a newline, beside one with the same
 # name without it: the script checks the checkout it lives in.

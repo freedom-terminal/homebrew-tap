@@ -22,13 +22,20 @@
 # covers a linked Casks/, .github/ or .github/workflows/ folder, links among the
 # files it looks for and links to folders on the way to them; a file whose
 # name starts with -; a file whose own name starts with a dot, such as .rb or
-# .hidden.yml, which brew style may not check; and a cask or a
+# .hidden.yml, because whether brew style checks it depends on the name and on
+# the folder names of the checkout; a path with one of * ? [ ] { } \, which
+# RuboCop can read as a file pattern; and a cask or a
 # workflow whose extension is in another case, such as x.RB or x.YML, which
 # Homebrew or GitHub can take as a cask or a workflow but brew style does not
 # check. A Markdown name in another case, such as x.MD, is not Markdown to
 # rubocop-md, so the script leaves it out. The files follow --, which brew
 # reads as the end of its options. GitHub reads workflow files only directly in
 # .github/workflows/, so the folders below it hold no workflows.
+#
+# It checks the files in the checkout and does not read git's index: on a disk
+# that ignores case, two tracked paths that differ only in case, such as
+# docs/Guide.md and docs/guide.md, are one file, so the script sees one; a pull
+# request that adds such a pair shows both in its diff for the reviewer.
 #
 # For the workflow files, brew style may install or upgrade the formulae for
 # actionlint and shellcheck (to see when, read ensure_installed! in Homebrew's
@@ -96,12 +103,18 @@ fi
 # dot-leading name, such as .hidden.rb, depends on the folder names in its full
 # path. A file in a folder whose name starts with a dot, such as .github/, is
 # not affected: the rule is about the file's own name.
+#
+# A path with a * is a file pattern to RuboCop (Dir[] in its TargetFinder),
+# where ? [ ] { } and \ are pattern characters as well, so the file itself is
+# never inspected; any of these characters anywhere in a listed path stops the
+# script, since no ordinary tap file has one.
 list_items=()
 read_list()
 {
   list_items=()
   local path
   local base
+  local char
   while IFS= read -r -d '' path
   do
     path="${path#./}"
@@ -113,9 +126,17 @@ read_list()
     fi
     if [[ "${base}" == .* ]]
     then
-      echo "style-tap: ${path} starts with a dot, so brew style may not check it; rename it" >&2
+      echo "style-tap: ${path} starts with a dot; this script passes no such name to brew style, because whether brew style checks it depends on the name and on the folder names of the checkout; rename it" >&2
       exit 1
     fi
+    for char in '*' '?' '[' ']' '{' '}' "\\"
+    do
+      if [[ "${path}" == *"${char}"* ]]
+      then
+        echo "style-tap: ${path} has a character that brew style can read as a file pattern (* ? [ ] { } or \\); rename it" >&2
+        exit 1
+      fi
+    done
     list_items+=("${path}")
   done <"$1"
 }
