@@ -438,33 +438,22 @@ run_stopped "${work}/deep-dash"
 expect_output "style-tap: docs/deep/-x.md starts with -, which a command can read as an option; rename it"
 verdict "a file two folders down whose name starts with - stops the script before brew runs" 1 "${status}"
 
-# A name that is only a dot and an extension, such as .rb, .yml or .md, has
-# no extension to Ruby, so brew style sends it to neither actionlint nor
-# RuboCop's Ruby or Markdown checks: it stops the script, in every list and
-# for every Markdown extension.
-dot_alone="has nothing before its extension, so Ruby gives it no extension and brew style does not check it as that kind of file; rename it"
+# A file whose name starts with a dot stops the script, in every list: a name
+# that is only a dot and an extension (.rb, .yml, .md) has no extension to
+# Ruby, so brew style checks it as no kind of file, and whether RuboCop takes
+# any other dot-leading name (.hidden.rb) depends on the folder names in its
+# full path. A file in a folder whose name starts with a dot, such as
+# .github/PULL_REQUEST_TEMPLATE.md in every tree, is not affected.
 dot_case=0
-for dot_name in Casks/k/.rb .github/workflows/.yml .github/workflows/.yaml docs/.md docs/.livemd docs/.markdown docs/.mdown docs/.mdwn docs/.mkd docs/.mkdn docs/.mkdown docs/.ronn docs/.scd docs/.workbook
+for dot_name in Casks/k/.rb Casks/k/.hidden.rb .github/workflows/.yml .github/workflows/.hidden.yml docs/.md docs/.hidden.md
 do
   dot_case=$((dot_case + 1))
-  make_tree "${work}/dot-alone-${dot_case}"
-  printf 'only a dot and an extension\n' >"${work}/dot-alone-${dot_case}/${dot_name}"
-  run_stopped "${work}/dot-alone-${dot_case}"
-  expect_output "style-tap: ${dot_name} ${dot_alone}"
-  verdict "a file named ${dot_name##*/} alone stops the script before brew runs" 1 "${status}"
+  make_tree "${work}/dot-${dot_case}"
+  printf 'a name that starts with a dot\n' >"${work}/dot-${dot_case}/${dot_name}"
+  run_stopped "${work}/dot-${dot_case}"
+  expect_output "style-tap: ${dot_name} starts with a dot, so brew style may not check it; rename it"
+  verdict "${dot_name}, whose name starts with a dot, stops the script before brew runs" 1 "${status}"
 done
-
-# A name that starts with a dot and has a name before its extension keeps its
-# extension, so brew style checks it like any other: these files follow -- to
-# brew style in byte order.
-make_tree "${work}/hidden"
-printf 'cask "hidden" do\nend\n' >"${work}/hidden/Casks/k/.hidden.rb"
-printf 'name: Hidden\n' >"${work}/hidden/.github/workflows/.hidden.yml"
-printf '# Hidden\n' >"${work}/hidden/docs/.hidden.md"
-run_tree "${work}/hidden"
-expect_arguments style -- Casks/a.rb Casks/a/archive/example.rb Casks/k/.hidden.rb Casks/k/Upper.rb Casks/k/koegaki.rb "Casks/k/with space.rb" .github/workflows/.hidden.yml "${workflow_arguments[@]}" .github/PULL_REQUEST_TEMPLATE.md README.md docs/.hidden.md "${markdown_arguments[@]:2}"
-copy_log "${work}/hidden.log"
-verdict "a cask, a workflow and a Markdown file that start with a dot and have a name follow -- to brew style" 0 "${status}"
 
 # A cask or a workflow whose extension is in capital letters goes unchecked:
 # on a disk that ignores case, as on the macOS runners, Homebrew loads

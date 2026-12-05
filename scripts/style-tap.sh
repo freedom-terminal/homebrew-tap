@@ -21,8 +21,8 @@
 # actionlint for every workflow; a symbolic link anywhere outside .git, which
 # covers a linked Casks/, .github/ or .github/workflows/ folder, links among the
 # files it looks for and links to folders on the way to them; a file whose
-# name starts with -; a file whose name is only a dot and an extension, such
-# as .rb or .md, which brew style checks as no kind of file; and a cask or a
+# name starts with -; a file whose own name starts with a dot, such as .rb or
+# .hidden.yml, which brew style may not check; and a cask or a
 # workflow whose extension is in another case, such as x.RB or x.YML, which
 # Homebrew or GitHub can take as a cask or a workflow but brew style does not
 # check. A Markdown name in another case, such as x.MD, is not Markdown to
@@ -89,11 +89,13 @@ then
 fi
 
 # Reads one sorted, NUL-separated list into the array named list_items. A
-# name that is only a dot and an extension, such as .rb, .yml or .md, has no
-# extension to Ruby (File.extname gives ""), so brew style, which sorts the
-# files by that extension, checks it as no kind of file; such a name stops the
-# script. A name with more before its extension, such as .hidden.yml, keeps
-# its extension and is checked like any other.
+# file whose name starts with a dot stops the script: a name that is only a dot
+# and an extension, such as .rb, .yml or .md, has no extension to Ruby
+# (File.extname gives ""), so brew style, which sorts the files by that
+# extension, checks it as no kind of file; and whether RuboCop takes any other
+# dot-leading name, such as .hidden.rb, depends on the folder names in its full
+# path. A file in a folder whose name starts with a dot, such as .github/, is
+# not affected: the rule is about the file's own name.
 list_items=()
 read_list()
 {
@@ -109,9 +111,9 @@ read_list()
       echo "style-tap: ${path} starts with -, which a command can read as an option; rename it" >&2
       exit 1
     fi
-    if [[ "${base}" == .* && "${base#.}" != *.* ]]
+    if [[ "${base}" == .* ]]
     then
-      echo "style-tap: ${path} has nothing before its extension, so Ruby gives it no extension and brew style does not check it as that kind of file; rename it" >&2
+      echo "style-tap: ${path} starts with a dot, so brew style may not check it; rename it" >&2
       exit 1
     fi
     list_items+=("${path}")
