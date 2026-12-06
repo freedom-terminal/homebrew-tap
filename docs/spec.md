@@ -56,15 +56,15 @@ Two Mac apps ship as a direct download: Gamendori and Koegaki. Gamendori has its
 2. No em or en dashes and no emojis. `scripts/check-text.sh` checks this rule and rule 3 in every tracked file.
 3. The only contact address is support@freedom-terminal.com.
 
-## Migration of the old Gamendori tap (later change, not this one)
+## Migration of the old Gamendori tap (done December 5, 2026)
 
-1. `vishutdhar/homebrew-gamendori` stays live so existing installs keep working.
-2. After the new tap is public, its cask gets a notice that points to `freedom-terminal/tap/gamendori`, and the Gamendori site download page and its verify script change to the new command. That edit belongs to the Gamendori session.
-3. The old tap retires only after the notice has been live for a full release cycle.
+1. The README of `vishutdhar/homebrew-gamendori` names this tap and gives the steps to move an installed copy: `brew tap freedom-terminal/tap`, then `brew reinstall --cask freedom-terminal/tap/gamendori`, then `brew untap vishutdhar/gamendori`.
+2. The Gamendori site download page and its verify script name `freedom-terminal/tap/gamendori`.
+3. `vishutdhar/homebrew-gamendori` is archived on GitHub. Nothing writes to it, so an install made from it gets no newer version through Homebrew until it is moved with those steps. The first plan was to wait a full release cycle before the retirement; the owner chose on December 4, 2026 to retire it at once.
 
-## Publishing (blocked on one owner step)
+## Publishing (done)
 
-The GitHub organization `freedom-terminal` does not exist yet. Creating it needs the owner's GitHub sign-in in a browser. Until then the repository lives only on this Mac. After the organization exists: create the public repository `freedom-terminal/homebrew-tap`, push, open the first pull request, run the local review rounds, merge.
+The GitHub organization `freedom-terminal` exists since November 29, 2026, and this tap is its public repository `freedom-terminal/homebrew-tap`. Every change reaches `main` through a pull request. The organization setting "Allow GitHub Actions to create and approve pull requests" is on since December 4, 2026; the bump workflow cannot open its pull requests without it.
 
 ## How to verify
 
