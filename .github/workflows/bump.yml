@@ -7,9 +7,9 @@ on:
     # GitHub starts a scheduled run on a best-effort basis: a start can be late
     # or dropped under load, and GitHub names the top of the hour as a time of
     # high load, so the minute is away from it and from the quarter hours that
-    # many schedules use. GitHub started 5 of the 15 scheduled runs in the first
-    # 45 hours (December 4 to 6, 2026), about 6 to 11 hours apart, so a release
-    # normally reaches a bump pull request within about half a day; a late or
+    # many schedules use. GitHub started 14 of the 53 scheduled runs in the first
+    # 158 hours (December 4 to 11, 2026), about 6 to 17 hours apart, so a release
+    # normally reaches a bump pull request within a day; a late or
     # dropped start makes it later, and GitHub gives no upper bound for the
     # delay. A run that finds every cask current opens nothing, and runs never
     # overlap (see concurrency below).
